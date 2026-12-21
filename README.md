@@ -4,8 +4,8 @@ Genifer is a native macOS image generation studio built with SwiftUI and AppKit.
 
 ## Features
 
-- Browse OpenRouter image models with search, favorites, capability filters, and pricing information. Switch between Models and History with the icon switcher in the sidebar toolbar, and hide or show the sidebar with the toggle beside it.
-- Choose the active model from the sidebar or the searchable model selector above the composer options.
+- Browse OpenRouter and Local image models with search, favorites, capability filters, and pricing or availability information. Switch between Models and History with the icon switcher in the sidebar toolbar, and hide or show the sidebar with the separate toggle beside it.
+- Choose the active model from the sidebar or the searchable model selector between the prompt editor and options bar. The selector groups OpenRouter and downloaded Local models under headings, puts the active source first, and can switch sources directly.
 - Compose prompts with reference images from files, drag and drop, or the clipboard.
 - Adjust aspect ratio, seed, transparency, and animated GIF output when supported by the selected model.
 - Preview generated images, including transparency, animated GIFs, and SVGs, and open, copy, or reveal saved files in Finder.
@@ -20,7 +20,7 @@ The current releases are ad-hoc signed development builds. They have not been De
 
 1. Launch Genifer and select OpenRouter or Local in the Models pane.
 2. For OpenRouter, create an [API key](https://openrouter.ai/keys) and save it in Settings (`⌘,`). For Local, choose a fitting model and select Download.
-3. Choose a ready image model from the sidebar or the model selector in the composer, enter a prompt, and press `⌘Return` to generate.
+3. Choose a ready image model from the sidebar or the composer model selector (which lists downloaded Local models), enter a prompt, and press `⌘Return` to generate.
 
 Images are saved to `~/Pictures/genifer` by default. Settings lets you change the output directory, configure smart filenames, and opt out of generation history. OpenRouter model usage is billed under your account. Local images have no provider charge and use timestamped filenames.
 
@@ -28,7 +28,7 @@ Images are saved to `~/Pictures/genifer` by default. Settings lets you change th
 
 Local generation requires Apple Silicon and macOS 15 or newer. Genifer automatically installs its pinned Python, MLX, and MFLUX environment in Application Support when you explicitly start setup. No existing Python installation, package manager, or terminal is required. The first setup downloads the runtime and selected model, and subsequent generation works offline. The Local list shows required storage, installation state, license, and hardware fitness based on measured configurations. Public model downloads require no token. An optional Hugging Face read token for gated checkpoints can be saved separately in Keychain through Settings.
 
-Initial qualified models include FLUX.2 Klein 4B Q4 (4.62 GB, supports a qualified PNG reference), FLUX.2 Klein 4B Q6 (6.59 GB, small text-to-image preset), and Z-Image Turbo Q4 (5.90 GB). Fitting presets are selected according to memory, pressure, and volume capacity. Installation and generation can be cancelled. Remove individual downloads through the Local browser and reveal the model directory in Settings.
+Initial qualified models include FLUX.2 Klein 4B Q4 (4.62 GB, supports a qualified PNG reference), FLUX.2 Klein 4B Q6 (6.59 GB, small text-to-image preset), and Z-Image Turbo Q4 (5.90 GB). Fitting presets are selected according to memory, pressure, and volume capacity. Only downloaded Local models appear in the composer model selector; install other variants from the Local browser in the sidebar. Installation and generation can be cancelled. Remove individual downloads through the Local browser and reveal the model directory in Settings.
 
 ## Development
 
