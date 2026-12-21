@@ -1,0 +1,10 @@
+# Generated Xcode project & build artifacts
+*.xcodeproj/
+*.xcworkspace/
+DerivedData/
+build/
+.build/
+.swiftpm/
+
+# macOS
+.DS_Store

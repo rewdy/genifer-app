@@ -1,0 +1,37 @@
+name: Genifer
+options:
+  bundleIdPrefix: com.genifer
+  deploymentTarget:
+    macOS: "14.0"
+  createIntermediateGroups: true
+packages:
+  GeniferCore:
+    path: GeniferCore
+targets:
+  GeniferApp:
+    type: application
+    platform: macOS
+    sources:
+      - path: GeniferApp
+    dependencies:
+      - package: GeniferCore
+    settings:
+      base:
+        PRODUCT_NAME: Genifer
+        PRODUCT_BUNDLE_IDENTIFIER: com.genifer.app
+        SWIFT_VERSION: "6.0"
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        MACOSX_DEPLOYMENT_TARGET: "14.0"
+        ENABLE_APP_SANDBOX: "NO"
+        ENABLE_HARDENED_RUNTIME: "NO"
+        CODE_SIGN_IDENTITY: "-"
+        CODE_SIGN_STYLE: Manual
+        COMBINE_HIDPI_IMAGES: "YES"
+        GENERATE_INFOPLIST_FILE: "YES"
+        INFOPLIST_KEY_CFBundleDisplayName: Genifer
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.graphics-design
+        INFOPLIST_KEY_NSPrincipalClass: NSApplication
+        INFOPLIST_KEY_NSHumanReadableCopyright: "Copyright © 2026 Genifer"
+    scheme:
+      testTargets: []
