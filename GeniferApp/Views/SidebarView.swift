@@ -28,6 +28,14 @@ struct SidebarView: View {
 
     private var modelsPane: some View {
         VStack(spacing: 0) {
+            Picker("Provider", selection: Binding(get: { model.source }, set: { model.selectSource($0) })) {
+                Text("OpenRouter").tag(ModelSource.cloud)
+                Text("Local").tag(ModelSource.local)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .padding(.horizontal, 12)
+            .padding(.bottom, 8)
             // Search field
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass")
@@ -73,15 +81,21 @@ struct SidebarView: View {
             }
 
             Divider()
+            if model.source == .local, let error = model.localCatalogError {
+                HStack {
+                    Text(error).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
+                    Button("Retry") { Task { await model.refreshModels(force: true) } }.controlSize(.small)
+                }.padding(8)
+            }
 
-            if !model.hasAPIKey && model.models.isEmpty {
+            if model.source == .cloud && !model.hasAPIKey {
                 emptyState(
                     icon: "key",
                     title: "Add an API Key",
                     message: "Connect your OpenRouter API key in Settings to browse cloud image models.",
                     showRetry: false
                 )
-            } else if model.isLoadingModels && model.models.isEmpty {
+            } else if model.isLoadingModels && model.visibleModels.isEmpty {
                 VStack(spacing: 8) {
                     ProgressView()
                     Text("Loading models...")
@@ -89,13 +103,15 @@ struct SidebarView: View {
                         .foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if let err = model.discoveryError, model.models.isEmpty {
+            } else if model.source == .cloud, let err = model.cloudDiscoveryError {
                 emptyState(
                     icon: err.kind == .auth ? "lock.slash" : "wifi.exclamationmark",
                     title: err.kind == .auth ? "Authentication Failed" : "Could Not Load Models",
                     message: err.errorDescription ?? "Check your connection and try again.",
                     showRetry: true
                 )
+            } else if model.source == .local && model.localDetails.isEmpty {
+                emptyState(icon: "desktopcomputer", title: "Local Models Unavailable", message: "The local catalog could not be loaded. Refresh models to retry.", showRetry: true)
             } else if model.visibleModels.isEmpty {
                 VStack(spacing: 8) {
                     Image(systemName: "line.3.horizontal.decrease.circle")
@@ -120,14 +136,15 @@ struct SidebarView: View {
                     }
                 )) {
                     ForEach(model.visibleModels) { item in
-                        ModelRowView(
-                            modelInfo: item,
-                            isFavorite: model.appState.favoriteSet.contains(item.id),
-                            price: model.prices[item.id] ?? .unknown,
-                            isPricingLoading: model.pricingLoadingIDs.contains(item.id),
-                            onToggleFavorite: { model.toggleFavorite(item.id) }
-                        )
-                        .tag(item.id)
+                        if item.source == .local, let detail = model.localDetails[item.id] {
+                            LocalVariantRow(model: model, item: item, detail: detail)
+                                .tag(item.id)
+                        } else {
+                            ModelRowView(modelInfo: item, isFavorite: model.appState.favoriteSet.contains(item.id),
+                                         price: model.prices[item.id] ?? .unknown, isPricingLoading: model.pricingLoadingIDs.contains(item.id),
+                                         onToggleFavorite: { model.toggleFavorite(item.id) })
+                                .tag(item.id)
+                        }
                     }
                 }
                 .listStyle(.sidebar)
@@ -155,7 +172,7 @@ struct SidebarView: View {
                     .controlSize(.small)
                 }
                 SettingsLink {
-                    Text("Open Settings")
+                    Text(model.source == .cloud && !model.hasAPIKey ? "Set API Key…" : "Open Settings")
                 }
                 .controlSize(.small)
             }
@@ -214,11 +231,7 @@ struct ModelRowView: View {
                     .truncationMode(.tail)
 
                 HStack(spacing: 6) {
-                    if modelInfo.source == .local {
-                        Text(localStatusLabel)
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    } else if let badge = price.badgeText {
+                    if modelInfo.source != .local, let badge = price.badgeText {
                         Text(badge)
                             .font(.caption2)
                             .foregroundStyle(.secondary)
@@ -236,21 +249,6 @@ struct ModelRowView: View {
         .padding(.vertical, 2)
     }
 
-    private var localStatusLabel: String {
-        switch modelInfo.availability {
-        case .ready: return "local"
-        case .notDownloaded(let bytes):
-            if let bytes {
-                return ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
-            }
-            return "download"
-        case .downloading(let progress):
-            return "\(Int(progress * 100))%"
-        case .unavailable:
-            return "unavailable"
-        }
-    }
-
     @ViewBuilder
     private var capabilityCues: some View {
         let caps = modelInfo.capabilities
@@ -266,5 +264,98 @@ struct ModelRowView: View {
         if caps.supportsSVG {
             Text("svg").font(.caption2).foregroundStyle(.tertiary)
         }
+    }
+}
+
+private struct LocalVariantRow: View {
+    @Bindable var model: AppModel
+    let item: ModelInfo
+    let detail: LocalModelPresentation
+    @State private var confirmDownload = false
+    @State private var confirmRemove = false
+    @State private var showDetails = false
+
+    private var variant: LocalVariant { detail.variant }
+    private var size: String { ByteCountFormatter.string(fromByteCount: variant.requiredBytes, countStyle: .file) }
+    private var busy: Bool { model.localTasks[item.id] != nil }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ModelRowView(modelInfo: item, isFavorite: model.appState.favoriteSet.contains(item.id), price: .free,
+                         isPricingLoading: false, onToggleFavorite: { model.toggleFavorite(item.id) })
+            HStack(spacing: 6) {
+                Text("\(variant.identity.quantization) · \(detail.status.isInstalled ? "Installed" : size)")
+                Text(detail.fitness.level.rawValue).foregroundStyle(detail.fitness.canRun ? Color.green : Color.secondary)
+                Spacer(minLength: 0)
+                Button { showDetails.toggle() } label: { Image(systemName: "info.circle") }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Model details")
+                    .help("Model details")
+                    .popover(isPresented: $showDetails) { information }
+            }
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+            if case .downloading(let received, let total) = detail.status {
+                ProgressView(value: Double(received), total: Double(total))
+                Text("\(ByteCountFormatter.string(fromByteCount: received, countStyle: .file)) of \(size)").font(.caption2)
+            }
+            if case .downloading = detail.status {} else if let message = model.installMessages[item.id] {
+                Text(message).font(.caption2).lineLimit(3).foregroundStyle(.secondary)
+            }
+            if model.selectedModelID == item.id || busy {
+                HStack {
+                    if busy {
+                        Button("Cancel") { model.cancelLocal(item.id) }.accessibilityLabel("Cancel download \(variant.name)")
+                    } else if detail.status.isInstalled {
+                        if !detail.runtimeReady {
+                            Button("Set Up") { confirmDownload = true }.disabled(!detail.fitness.canRun).accessibilityLabel("Set up runtime for \(variant.name)")
+                        }
+                        Button("Remove Download", role: .destructive) { confirmRemove = true }.accessibilityLabel("Remove download \(variant.name)")
+                    } else {
+                        Button(downloadTitle) { confirmDownload = true }.disabled(!detail.fitness.canRun).accessibilityLabel("\(downloadTitle) \(variant.name)")
+                        if variant.gated {
+                            SettingsLink { Text("Token…") }
+                            if let url = variant.sourceURL { Link("Access", destination: url) }
+                        }
+                    }
+                }.controlSize(.small)
+                if !detail.fitness.canRun { Text(detail.fitness.reason).font(.caption2).foregroundStyle(.secondary) }
+            }
+        }
+        .padding(.vertical, 3)
+        .accessibilityElement(children: .contain)
+        .confirmationDialog("Download \(variant.name)?", isPresented: $confirmDownload, titleVisibility: .visible) {
+            Button("Download") { model.installLocal(item.id) }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(detail.runtimeReady ? "Model files require \(size)." : "First-time setup installs an isolated Python and MLX runtime (up to 3 GiB of setup storage) plus \(size) for this model.")
+        }
+        .confirmationDialog("Remove \(variant.name)?", isPresented: $confirmRemove, titleVisibility: .visible) {
+            Button("Remove Download", role: .destructive) { model.removeLocal(item.id) }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("Saved images and history remain available.") }
+    }
+
+    private var downloadTitle: String {
+        switch detail.status {
+        case .repair: return "Repair"
+        case .failed, .cancelled: return "Retry"
+        default: return "Download"
+        }
+    }
+
+    private var information: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(variant.name).font(.headline)
+            Text("\(variant.identity.quantization) · \(size) · \(variant.license)").font(.caption)
+            if let url = variant.sourceURL { Link("View model and license", destination: url) }
+            Text(detail.fitness.level.rawValue).font(.subheadline.bold())
+            Text(detail.fitness.reason).font(.caption)
+            Text(detail.status.isInstalled ? "Weights installed" : "Weights require download").font(.caption)
+            Text(detail.runtimeReady ? "Runtime ready" : "Runtime setup required").font(.caption)
+            if let recommended = model.localDetails.values.filter({ $0.variant.identity.family == variant.identity.family && $0.fitness.canRun }).max(by: { $0.variant.identity.quantization < $1.variant.identity.quantization }) {
+                Text("Recommended fitting variant: \(recommended.variant.name)").font(.caption)
+            }
+        }.padding(14).frame(width: 260)
     }
 }

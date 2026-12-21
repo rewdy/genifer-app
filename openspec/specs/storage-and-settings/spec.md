@@ -8,7 +8,7 @@ Manages macOS-native persistence for user settings, API credentials, remembered 
 
 ### Requirement: macOS-native storage locations and separation
 
-The system SHALL store app-owned data under `~/Library/Application Support/Genifer/`, keeping user settings, remembered app state (`last_model`, `last_aspect_ratio`, `last_transparent_background`, `favorites`), the pricing cache (24-hour TTL), and generation history in separate files. The system SHALL store the OpenRouter API key exclusively in the macOS Keychain rather than in plaintext files on disk. Missing, corrupt, or schema-mismatched state, pricing cache, or history files SHALL degrade cleanly to empty defaults rather than preventing launch.
+The system SHALL store app-owned data under `~/Library/Application Support/Genifer/`, keeping user settings, remembered app state (last source, last model per source, last aspect ratio, last transparent background, favorites), the pricing cache (24-hour TTL), and generation history in separate files. Local model weights, installation metadata, and managed runtime data SHALL be held in distinct app-owned locations. The system SHALL store the OpenRouter API key and optional Hugging Face access token exclusively in the macOS Keychain. Missing, corrupt, or schema-mismatched state, pricing cache, or history files SHALL degrade cleanly to empty defaults rather than preventing launch. Previously saved cloud-only state and history SHALL remain readable.
 
 #### Scenario: Fresh launch initializes cleanly
 
@@ -17,8 +17,8 @@ The system SHALL store app-owned data under `~/Library/Application Support/Genif
 
 #### Scenario: API key stored in Keychain only
 
-- **WHEN** the user saves an OpenRouter API key in onboarding or Settings
-- **THEN** the key is stored in the macOS Keychain and never written into settings, state, or history files
+- **WHEN** the user saves an OpenRouter API key or Hugging Face access token in Settings
+- **THEN** the credential is stored in the macOS Keychain and never written into settings, state, or history files
 
 #### Scenario: Corrupt cache or state file ignored gracefully
 
@@ -28,35 +28,16 @@ The system SHALL store app-owned data under `~/Library/Application Support/Genif
 #### Scenario: Remembered state updates preserve sibling fields
 
 - **WHEN** the app updates one remembered field such as favorites
-- **THEN** other remembered fields such as last model, aspect ratio, and transparency preference remain intact
+- **THEN** other remembered fields such as last source, per-source model selection, aspect ratio, and transparency preference remain intact
 
-### Requirement: Skip-able first-run onboarding
+#### Scenario: Existing cloud-only state migrates
 
-When the user launches the app for the first time with no saved OpenRouter API key and has not dismissed onboarding, the system SHALL present an onboarding flow explaining how to connect OpenRouter. The user SHALL be able to either save an API key (stored in Keychain) or explicitly skip setup to enter the main window without a key (supporting future local-only usage). After saving or skipping, onboarding SHALL NOT automatically reappear on subsequent launches.
-
-#### Scenario: First run presents onboarding
-
-- **WHEN** the app launches for the first time with no stored API key
-- **THEN** onboarding is shown with an API key input field and options to save or skip for now
-
-#### Scenario: Save key proceeds into model discovery
-
-- **WHEN** the user enters a non-empty API key and continues
-- **THEN** the key is saved to Keychain, onboarding closes, and the app loads OpenRouter models
-
-#### Scenario: Skip closes onboarding without blocking app launch
-
-- **WHEN** the user chooses to skip API key setup
-- **THEN** onboarding is dismissed, remembered as completed, and the main window shows a clear prompt to add a key in Settings before using cloud models
-
-#### Scenario: Subsequent launch skips onboarding
-
-- **WHEN** onboarding was already completed or skipped on a prior launch
-- **THEN** the app opens straight to the main studio window
+- **WHEN** a user upgrades from the cloud-only version with remembered model, favorites, settings, and history
+- **THEN** the last model is treated as the OpenRouter selection, cloud settings and prior history remain readable, and Local can be used independently
 
 ### Requirement: Native Settings window with validation and live apply
 
-The system SHALL provide a native macOS Settings window accessible via `Cmd+,` exposing: OpenRouter API key (with save/clear status), save location (defaulting to `~/Pictures/genifer`, with folder picker and tilde expansion), auto-open generated images toggle, history enabled toggle, smart filenames toggle, and filename text model identifier (with a link to browse OpenRouter models). Save-location changes SHALL be verified as creatable and writable before being saved; invalid paths SHALL be rejected while preserving the prior valid value. Valid changes SHALL take effect immediately for the current session without restarting.
+The system SHALL provide a native macOS Settings window accessible via `Cmd+,` exposing OpenRouter API key (with save/clear status), optional Hugging Face read access token (with save/clear status and link to obtain one), save location (defaulting to `~/Pictures/genifer`, with folder picker and tilde expansion), auto-open generated images toggle, history enabled toggle, smart filenames toggle, and filename text model identifier (with a link to browse OpenRouter models). The Settings window SHALL show local storage usage and reveal the app-owned model directory. Save-location changes SHALL be verified as creatable and writable before being saved; invalid paths SHALL be rejected while preserving the prior valid value. Valid changes SHALL take effect immediately for the current session without restarting.
 
 #### Scenario: Settings edits apply immediately
 
@@ -76,7 +57,12 @@ The system SHALL provide a native macOS Settings window accessible via `Cmd+,` e
 #### Scenario: API key update refreshes model discovery
 
 - **WHEN** the user adds or replaces the OpenRouter API key in Settings
-- **THEN** the app updates Keychain and allows or triggers refreshing the model list immediately
+- **THEN** the app updates Keychain and allows or triggers refreshing the OpenRouter model list immediately without clearing the local catalog or its selected model
+
+#### Scenario: Hugging Face token is independent
+
+- **WHEN** the user saves or clears the Hugging Face read token
+- **THEN** Genifer updates that credential in Keychain for subsequent download requests while retaining OpenRouter credentials and installed models
 
 ### Requirement: Output directory resolution
 
@@ -105,3 +91,22 @@ The system SHALL cache fetched per-model pricing classifications on disk for 24 
 
 - **WHEN** the cached pricing snapshot is older than 24 hours or absent
 - **THEN** the app refreshes model pricing in the background while keeping the UI interactive
+
+### Requirement: Non-blocking provider setup on first launch
+
+The app SHALL open directly into the studio regardless of whether either provider credential or a local runtime has been configured. OpenRouter SHALL require authentication only for its own discovery and generation. Local SHALL support public catalog discovery, runtime setup, and ungated model downloads without either credential. Gated model downloads SHALL offer their own Hugging Face authentication or access recovery flow. History SHALL remain accessible without either credential.
+
+#### Scenario: Launch with no credentials
+
+- **WHEN** the user opens Genifer for the first time without API keys or tokens
+- **THEN** the main window and source switcher are visible immediately, OpenRouter offers `Set API Key…`, and Local and History are accessible
+
+#### Scenario: Save an OpenRouter key from its empty state
+
+- **WHEN** the user follows the OpenRouter connection action and saves a valid key
+- **THEN** OpenRouter discovery begins, with the existing draft and local model state preserved
+
+#### Scenario: Relaunch with neither provider configured
+
+- **WHEN** the app is relaunched without either credential
+- **THEN** no blocking onboarding sheet appears

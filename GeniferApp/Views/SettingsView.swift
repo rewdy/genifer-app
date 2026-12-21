@@ -6,6 +6,7 @@ struct SettingsView: View {
     @Bindable var model: AppModel
 
     @State private var apiKeyDraft: String = ""
+    @State private var hfDraft = ""
     @State private var outputDir: String = ""
     @State private var autoOpen: Bool = false
     @State private var historyEnabled: Bool = true
@@ -49,6 +50,25 @@ struct SettingsView: View {
                 }
             }
 
+            Section("Local Models") {
+                HStack {
+                    SecureField(model.hasHFToken ? "Saved in Keychain (enter to replace)" : "Optional Hugging Face read token", text: $hfDraft)
+                    Button("Save Token") {
+                        do { try model.saveHFToken(hfDraft); hfDraft = ""; statusText = "Hugging Face token saved" }
+                        catch { errorText = error.localizedDescription }
+                    }.disabled(hfDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    if model.hasHFToken {
+                        Button("Clear", role: .destructive) { do { try model.clearHFToken() } catch { errorText = error.localizedDescription } }
+                    }
+                }
+                Link("Hugging Face access tokens", destination: URL(string: "https://huggingface.co/settings/tokens")!).font(.caption)
+                Text("Public checkpoints require no token. A read token may be needed for gated models.").font(.caption).foregroundStyle(.secondary)
+                HStack {
+                    Text("Model and runtime storage: \(ByteCountFormatter.string(fromByteCount: model.localDiskBytes, countStyle: .file))")
+                    Spacer()
+                    Button("Reveal Models") { model.revealModels() }
+                }
+            }
             Section("Output & Workflow") {
                 HStack {
                     TextField("~/Pictures/genifer", text: $outputDir)
@@ -90,11 +110,12 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 500, height: 420)
+        .frame(width: 550, height: 600)
         .onAppear(perform: loadCurrentValues)
     }
 
     private func loadCurrentValues() {
+        model.updateLocalDiskUsage()
         outputDir = model.settings.outputDir
         autoOpen = model.settings.autoOpen
         historyEnabled = model.settings.historyEnabled

@@ -88,7 +88,7 @@ private struct HistoryRowView: View {
                     .lineLimit(2)
                     .foregroundStyle(.primary)
 
-                Text(modelDisplayName)
+                Text(entry.modelSource == .local ? "Local · \(modelDisplayName)" : modelDisplayName)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)

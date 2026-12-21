@@ -8,8 +8,12 @@ public struct AppPaths: Sendable {
     public var stateURL: URL { supportDirectory.appendingPathComponent("state.json") }
     public var pricingCacheURL: URL { supportDirectory.appendingPathComponent("pricing-cache.json") }
     public var historyURL: URL { supportDirectory.appendingPathComponent("history-cache.json") }
-    /// Reserved for Pass 2 downloaded local models.
     public var modelsDirectory: URL { supportDirectory.appendingPathComponent("models", isDirectory: true) }
+
+    public var modelInstallationsURL: URL { supportDirectory.appendingPathComponent("model-installations.json") }
+    public var localCatalogURL: URL { supportDirectory.appendingPathComponent("local-catalog.json") }
+    public var runtimeDirectory: URL { supportDirectory.appendingPathComponent("runtime", isDirectory: true) }
+    public var runtimeManifestURL: URL { supportDirectory.appendingPathComponent("runtime-manifest.json") }
 
     public init(supportDirectory: URL) {
         self.supportDirectory = supportDirectory
@@ -79,7 +83,7 @@ public enum OutputDirResolver {
     }
 }
 
-private enum JSONFileIO {
+enum JSONFileIO {
     static let encoder: JSONEncoder = {
         let e = JSONEncoder()
         e.outputFormatting = [.prettyPrinted, .sortedKeys]

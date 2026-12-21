@@ -112,19 +112,34 @@ public struct ModelInfo: Identifiable, Codable, Sendable, Equatable, Hashable {
     public let source: ModelSource
     public var availability: ModelAvailability
     public let capabilities: Capabilities
+    public let localIdentity: LocalModelIdentity?
 
     public init(
         id: String,
         name: String,
         source: ModelSource = .cloud,
         availability: ModelAvailability = .ready,
-        capabilities: Capabilities = Capabilities()
+        capabilities: Capabilities = Capabilities(),
+        localIdentity: LocalModelIdentity? = nil
     ) {
         self.id = id
         self.name = name
         self.source = source
         self.availability = availability
-        self.capabilities = capabilities
+        self.localIdentity = source == .local ? localIdentity : nil
+        self.capabilities = source == .local ? (localIdentity?.capabilities ?? Capabilities()) : capabilities
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            id: try c.decode(String.self, forKey: .id),
+            name: try c.decode(String.self, forKey: .name),
+            source: try c.decodeIfPresent(ModelSource.self, forKey: .source) ?? .cloud,
+            availability: try c.decodeIfPresent(ModelAvailability.self, forKey: .availability) ?? .ready,
+            capabilities: try c.decodeIfPresent(Capabilities.self, forKey: .capabilities) ?? Capabilities(),
+            localIdentity: try c.decodeIfPresent(LocalModelIdentity.self, forKey: .localIdentity)
+        )
     }
 }
 
@@ -192,6 +207,8 @@ public struct ReferenceImage: Identifiable, Sendable, Equatable {
 /// Provider-agnostic image generation request.
 public struct GenerationRequest: Sendable, Equatable {
     public var modelID: String
+    public var source: ModelSource
+    public var local: LocalGenerationProvenance?
     public var prompt: String
     public var referenceImages: [ReferenceImage]
     public var aspectRatio: String
@@ -206,9 +223,13 @@ public struct GenerationRequest: Sendable, Equatable {
         aspectRatio: String = "",
         seed: Int64? = nil,
         background: String = "",
-        outputFormat: String = ""
+        outputFormat: String = "",
+        source: ModelSource = .cloud,
+        local: LocalGenerationProvenance? = nil
     ) {
         self.modelID = modelID
+        self.source = source
+        self.local = local
         self.prompt = prompt
         self.referenceImages = referenceImages
         self.aspectRatio = aspectRatio
@@ -224,12 +245,15 @@ public struct GenerationResult: Sendable, Equatable {
     public let mediaType: String
     public let costUSD: Double
     public let seed: Int64?
+    public let local: LocalGenerationProvenance?
 
-    public init(data: Data, mediaType: String, costUSD: Double = 0, seed: Int64? = nil) {
+    public init(data: Data, mediaType: String, costUSD: Double = 0, seed: Int64? = nil,
+                local: LocalGenerationProvenance? = nil) {
         self.data = data
         self.mediaType = mediaType
         self.costUSD = costUSD
         self.seed = seed
+        self.local = local
     }
 }
 
@@ -255,6 +279,8 @@ public struct TextRequest: Sendable, Equatable {
 public struct Draft: Sendable, Equatable {
     public var prompt: String
     public var modelID: String
+    public var source: ModelSource
+    public var local: LocalGenerationProvenance?
     public var aspectRatio: String
     public var background: String
     public var outputFormat: String
@@ -268,10 +294,14 @@ public struct Draft: Sendable, Equatable {
         background: String = "",
         outputFormat: String = "",
         seed: Int64? = nil,
-        referenceImages: [ReferenceImage] = []
+        referenceImages: [ReferenceImage] = [],
+        source: ModelSource = .cloud,
+        local: LocalGenerationProvenance? = nil
     ) {
         self.prompt = prompt
         self.modelID = modelID
+        self.source = source
+        self.local = local
         self.aspectRatio = aspectRatio
         self.background = background
         self.outputFormat = outputFormat
@@ -290,7 +320,9 @@ public struct Draft: Sendable, Equatable {
             aspectRatio: aspectRatio,
             seed: seed,
             background: background,
-            outputFormat: outputFormat
+            outputFormat: outputFormat,
+            source: source,
+            local: local
         )
     }
 }
@@ -359,6 +391,8 @@ public struct GenerationOutcome: Sendable, Equatable {
     public let mediaType: String?
     public let costUSD: Double
     public let seed: Int64?
+    public let source: ModelSource
+    public let local: LocalGenerationProvenance?
     public let failure: GenerationFailureKind?
     public let errorMessage: String?
 
@@ -370,7 +404,9 @@ public struct GenerationOutcome: Sendable, Equatable {
         data: Data,
         mediaType: String,
         costUSD: Double,
-        seed: Int64?
+        seed: Int64?,
+        source: ModelSource = .cloud,
+        local: LocalGenerationProvenance? = nil
     ) -> GenerationOutcome {
         GenerationOutcome(
             path: path,
@@ -378,6 +414,8 @@ public struct GenerationOutcome: Sendable, Equatable {
             mediaType: mediaType,
             costUSD: costUSD,
             seed: seed,
+            source: source,
+            local: local,
             failure: nil,
             errorMessage: nil
         )
@@ -390,6 +428,8 @@ public struct GenerationOutcome: Sendable, Equatable {
             mediaType: nil,
             costUSD: 0,
             seed: nil,
+            source: .cloud,
+            local: nil,
             failure: error.kind,
             errorMessage: error.errorDescription
         )

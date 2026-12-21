@@ -1,0 +1,92 @@
+[
+  {
+    "path": "text_encoder/0.safetensors",
+    "size": 2135435241,
+    "oid": "18a583996465985e62c38e85b4f0d4cb22787272",
+    "lfs": {
+      "oid": "ecf4b7e89098b92e79e8910ff6ddef8e7fbc1c5d6dffc930faf903bde06c9d07",
+      "size": 2135435241,
+      "pointerSize": 135
+    }
+  },
+  {
+    "path": "text_encoder/1.safetensors",
+    "size": 127582075,
+    "oid": "8c59323041cfd4d4f1051e7c2f333c6881b6c54b",
+    "lfs": {
+      "oid": "8b32bbec7881a83ca6f9de71c131c20881447e31f1d46cebb2d3720591026be8",
+      "size": 127582075,
+      "pointerSize": 134
+    }
+  },
+  {
+    "path": "text_encoder/model.safetensors.index.json",
+    "size": 51332,
+    "oid": "cc4b89edc0ce82cda966bc89f67896edeefa749e",
+    "lfs": null
+  },
+  {
+    "path": "tokenizer/chat_template.jinja",
+    "size": 4168,
+    "oid": "01be9b307daa2d425f7c168c9fb145a286e0afb4",
+    "lfs": null
+  },
+  {
+    "path": "tokenizer/tokenizer.json",
+    "size": 11422650,
+    "oid": "c7afbed2efcdf019f88ab0572ec29d3bf595dfe2",
+    "lfs": {
+      "oid": "be75606093db2094d7cd20f3c2f385c212750648bd6ea4fb2bf507a6a4c55506",
+      "size": 11422650,
+      "pointerSize": 133
+    }
+  },
+  {
+    "path": "tokenizer/tokenizer_config.json",
+    "size": 692,
+    "oid": "9a87e3822403fb40a9524bb75edb66c6f0585750",
+    "lfs": null
+  },
+  {
+    "path": "transformer/0.safetensors",
+    "size": 2140225820,
+    "oid": "36813a3ecb0979429266b84da00f3d5440c56e92",
+    "lfs": {
+      "oid": "6dd1c55ab672d2148171b13b9c6e719465aecf12743ccb6d97d5ee1978f7e9ba",
+      "size": 2140225820,
+      "pointerSize": 135
+    }
+  },
+  {
+    "path": "transformer/1.safetensors",
+    "size": 1323528823,
+    "oid": "ebe82b49f50328fc99ac40515db57654eba464b6",
+    "lfs": {
+      "oid": "135062103c799495abe92f9966b163f39498b590a2244954679c0d709acb8b61",
+      "size": 1323528823,
+      "pointerSize": 135
+    }
+  },
+  {
+    "path": "transformer/model.safetensors.index.json",
+    "size": 61606,
+    "oid": "1455bc3cbf51198d9b5fbf50eb2d9e0b6d43e995",
+    "lfs": null
+  },
+  {
+    "path": "vae/0.safetensors",
+    "size": 164654177,
+    "oid": "928fd328ee4796adfd558a98025ff04b39f7b589",
+    "lfs": {
+      "oid": "531f8197f218382e2f5d300bee1a0b42edbc50ad7f181e37e994b9d1ca471a58",
+      "size": 164654177,
+      "pointerSize": 134
+    }
+  },
+  {
+    "path": "vae/model.safetensors.index.json",
+    "size": 17378,
+    "oid": "33dfe32850bad435088bd6cfb11aa6adfdbaa585",
+    "lfs": null
+  }
+]

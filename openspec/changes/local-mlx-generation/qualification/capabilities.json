@@ -1,0 +1,1057 @@
+[
+  {
+    "command": "mflux-generate-flux2",
+    "module": "mflux.models.flux2.cli.flux2_generate",
+    "coverage": "full",
+    "description": "Generate an image using Flux2 Klein.",
+    "options": [
+      {
+        "flag": "--verbose",
+        "type": "bool",
+        "parser_default": false,
+        "status": "honored",
+        "aliases": [
+          "-v"
+        ],
+        "help": "Enable verbose (debug-level) logging."
+      },
+      {
+        "flag": "--battery-percentage-stop-limit",
+        "type": "int",
+        "parser_default": 5,
+        "status": "honored",
+        "aliases": [
+          "-B"
+        ],
+        "help": "On Macs powered by battery, stop image generation when battery reaches this percentage. Default: 5"
+      },
+      {
+        "flag": "--low-ram",
+        "type": "bool",
+        "parser_default": false,
+        "status": "honored",
+        "help": "Enable low-RAM mode to reduce memory usage (may impact performance)."
+      },
+      {
+        "flag": "--mlx-cache-limit-gb",
+        "type": "float",
+        "parser_default": null,
+        "status": "honored",
+        "help": "Limit MLX cache size in GB without enabling full low-RAM mode (e.g. 8 or 16)."
+      },
+      {
+        "flag": "--vae-tiling",
+        "type": "bool",
+        "parser_default": false,
+        "status": "conditional",
+        "help": "Decode the image in overlapping tiles to reduce peak memory during the VAE decode phase, without enabling full low-RAM mode. Implied by --low-ram.",
+        "condition": "the encode of an input image",
+        "reason": "--vae-tiling and --vae-tile-size change only the encode of an input image. The decode does not use tiles. It uses row strips with full-image GroupNorm statistics, or the full image with --vae-full-precision."
+      },
+      {
+        "flag": "--vae-tile-size",
+        "type": "int",
+        "parser_default": null,
+        "status": "conditional",
+        "help": "Tile size in pixels for tiled VAE decoding (default: 512, minimum: 128, multiple of 16). Smaller tiles (e.g. 256) further reduce peak memory. Implies --vae-tiling.",
+        "condition": "the encode of an input image",
+        "reason": "--vae-tiling and --vae-tile-size change only the encode of an input image. The decode does not use tiles. It uses row strips with full-image GroupNorm statistics, or the full image with --vae-full-precision."
+      },
+      {
+        "flag": "--model",
+        "type": "str",
+        "parser_default": null,
+        "status": "honored",
+        "aliases": [
+          "-m"
+        ],
+        "help": "The model to use: a built-in model name (krea-2, krea-2-raw, krea-2-controlnet-depth, dev, schnell, dev-kontext, dev-fill, dev-redux, dev-depth, dev-controlnet-canny, schnell-controlnet-canny, dev-controlnet-upscaler, dev-fill-catvton, krea-dev, flux2-klein-4b, flux3-image-klein, flux3-image-klein-base, iris-3b, iris-3b-base, sensenova-u1.5, dreamlite, dreamlite-mobile, flux2-klein-9b, flux2-klein-9b-kv, flux2-klein-base-4b, flux2-klein-base-9b, qwen-image, qwen-image-edit, qwen-image-edit-2511, fibo, fibo-lite, fibo-edit, fibo-edit-rmbg, fibo2, fibo2-edit-turbo, z-image, ming-image-design, lens-turbo, z-image-turbo-controlnet-union-2.1, z-image-turbo, seedvr2-3b, ernie-image, ernie-image-turbo, qwen-image-2.1-turbo-controlnet-union, seedvr2-7b, ideogram-4-fp8, ideogram-4.6-dev, boogu-image-turbo, moss-image-sft, moss-image-base, qwen-image-2.1, qwen-image-2.1-turbo, qwen-image-2.1-controlnet-union, anima-turbo, anima-aesthetic, anima-base) or any of its aliases, a HuggingFace repo org/model, or a local path."
+      },
+      {
+        "flag": "--base-model",
+        "type": "str",
+        "parser_default": null,
+        "status": "honored",
+        "help": "When using a third-party HuggingFace model or local path, explicitly name the built-in model it is based on (e.g. dev, schnell, qwen-image)."
+      },
+      {
+        "flag": "--quantize",
+        "type": "str",
+        "parser_default": null,
+        "status": "honored",
+        "aliases": [
+          "-q"
+        ],
+        "choices": [
+          "3",
+          "4",
+          "5",
+          "6",
+          "8",
+          "16",
+          "bf16",
+          "none"
+        ],
+        "help": "Quantization level: 3, 4, 5, 6 or 8 bits, 16 or bf16 for unquantized weights. A built-in model loads the mflux-community repo of that level. none (or off, 0) loads the upstream weights unquantized. Without -q, the level comes from the Mac's memory."
+      },
+      {
+        "flag": "--compute-precision",
+        "type": "str",
+        "parser_default": null,
+        "status": "honored",
+        "choices": [
+          "float16"
+        ],
+        "help": "Run the inside of the attention and feed-forward layers in this precision; the residual stream, norms, text encoder and VAE keep the model's own. float16 helps most on GPUs with slow bfloat16 (Apple M1 and M2); the gain is small or zero on M4 and M5. The image changes slightly for the same seed. Default: off."
+      },
+      {
+        "flag": "--small-text-encoder",
+        "type": "bool",
+        "parser_default": false,
+        "status": "conditional",
+        "aliases": [
+          "--no-small-text-encoder"
+        ],
+        "help": "[EXPERIMENTAL] Use a smaller text encoder. On FLUX.2-klein-4B / klein-base-4B: Qwen3-0.6B + the AiArtLab/qwen3-0.6b-4b-adapter in place of Qwen3-4B (needs 1-6 GB less memory for weights depending on -q, downloads ~2.4 GB instead of ~8.0 GB, prompts are capped at 256 tokens). On FLUX.2-klein-9B / klein-9b-kv / klein-base-9B: the pruned 5.1B encoder from SearchingMan/FLUX.2-klein-9B-Text-Encoder-Pruned-5.1B, downloads ~10.2 GB instead of ~16.4 GB. Fine details can drift from the native encoder.",
+        "condition": "FLUX.2-klein-4B / klein-base-4B and klein-9B / klein-9b-kv / klein-base-9B",
+        "reason": "the small encoders only fit the 4B and 9B conditioning widths; any other model exits with an error."
+      },
+      {
+        "flag": "--lora-style",
+        "type": "str",
+        "parser_default": null,
+        "status": "honored",
+        "choices": [
+          "couple",
+          "font",
+          "home",
+          "identity",
+          "illustration",
+          "portrait",
+          "ppt",
+          "sandstorm",
+          "sparklers",
+          "storyboard"
+        ],
+        "help": "Style of the LoRA to use (e.g., 'storyboard' for film storyboard style)"
+      },
+      {
+        "flag": "--lora",
+        "type": "str",
+        "parser_default": null,
+        "status": "honored",
+        "nargs": "+",
+        "help": "Add a LoRA as an atomic PATH with optional SCALE (default 1.0). Repeatable: --lora A.safetensors 0.7 --lora B.safetensors. PATH accepts local files, HuggingFace repos (org/model), or collection format (repo:filename.safetensors). Preferred over --lora-paths/--lora-scales."
+      },
+      {
+        "flag": "--lora-paths",
+        "type": "str",
+        "parser_default": null,
+        "status": "honored",
+        "nargs": "*",
+        "help": "[DEPRECATED: use --lora] LoRA paths: local files, HuggingFace repos (org/model), or collection format (repo:filename.safetensors). Pass it with no values to run without the LoRAs a --config-from-conf sidecar would otherwise restore."
+      },
+      {
+        "flag": "--lora-scales",
+        "type": "float",
+        "parser_default": null,
+        "status": "honored",
+        "nargs": "*",
+        "help": "[DEPRECATED: use --lora] Scaling factor to adjust the impact of LoRA weights on the model. A value of 1.0 applies the LoRA weights as they are."
+      },
+      {
+        "flag": "--bake-lora",
+        "type": "bool",
+        "parser_default": true,
+        "status": "honored",
+        "aliases": [
+          "--no-bake-lora"
+        ],
+        "help": "Merge LoRA/LoKr deltas into base weights after load (default: on). Use --no-bake-lora to keep runtime adapters."
+      },
+      {
+        "flag": "--prompt",
+        "type": "str",
+        "parser_default": null,
+        "status": "honored",
+        "help": "The textual description of the image to generate.",
+        "choice_group": 0
+      },
+      {
+        "flag": "--prompt-file",
+        "type": "path",
+        "parser_default": null,
+        "status": "honored",
+        "help": "Path to a file containing the prompt text. The file will be re-read before each generation, allowing you to edit the prompt between iterations when using multiple seeds without restarting the program.",
+        "choice_group": 0
+      },
+      {
+        "flag": "--negative-prompt",
+        "type": "str",
+        "parser_default": "",
+        "status": "rejected",
+        "help": "The negative prompt to guide what the model should not generate.",
+        "reason": "FLUX.2 has no negative branch; the CLI exits with an error when this is set."
+      },
+      {
+        "flag": "--seed",
+        "type": "int",
+        "parser_default": null,
+        "status": "honored",
+        "nargs": "+",
+        "help": "Specify 1+ Entropy Seeds (Default is 1 time-based random-seed)"
+      },
+      {
+        "flag": "--auto-seeds",
+        "type": "int",
+        "parser_default": -1,
+        "status": "honored",
+        "help": "Auto generate N Entropy Seeds (random ints between 0 and 1 billion"
+      },
+      {
+        "flag": "--scheduler",
+        "type": "str",
+        "parser_default": "linear",
+        "status": "honored",
+        "help": "Choose from implemented schedulers (linear only for now). Or bring your own: 'your_package.some_module.FooScheduler'"
+      },
+      {
+        "flag": "--height",
+        "type": "int-or-scale",
+        "parser_default": "auto",
+        "status": "honored",
+        "help": "Image height (Default is source image height)"
+      },
+      {
+        "flag": "--width",
+        "type": "int-or-scale",
+        "parser_default": "auto",
+        "status": "honored",
+        "help": "Image width (Default is source image width)"
+      },
+      {
+        "flag": "--steps",
+        "type": "int",
+        "parser_default": null,
+        "status": "honored",
+        "help": "Inference Steps"
+      },
+      {
+        "flag": "--guidance",
+        "type": "float",
+        "parser_default": null,
+        "status": "conditional",
+        "help": "Guidance Scale (Default varies by tool: 3.5 for most, 30 for fill tools, 10 for depth)",
+        "condition": "base (non-distilled) FLUX.2 checkpoints",
+        "reason": "distilled checkpoints require guidance 1.0; any other value exits with an error."
+      },
+      {
+        "flag": "--config-from-conf",
+        "type": "path",
+        "parser_default": null,
+        "status": "honored",
+        "aliases": [
+          "--config-from-metadata",
+          "-C"
+        ],
+        "help": "Use the parameters from a JSON sidecar that --make-conf wrote. Arguments that you give on the command line override the sidecar values."
+      },
+      {
+        "flag": "--image",
+        "type": "str",
+        "parser_default": null,
+        "status": "honored",
+        "nargs": "+",
+        "help": "Init image as an atomic PATH with optional STRENGTH (default 0.4): --image photo.jpg 0.6. Preferred over --image-path/--image-strength."
+      },
+      {
+        "flag": "--image-path",
+        "type": "path",
+        "parser_default": null,
+        "status": "honored",
+        "help": "[DEPRECATED: use --image] Local path to init image"
+      },
+      {
+        "flag": "--image-strength",
+        "type": "float",
+        "parser_default": 0.4,
+        "status": "honored",
+        "help": "[DEPRECATED: use --image] Controls how strongly the init image influences the output image. A value of 0.0 means no influence. (Default is 0.4)"
+      },
+      {
+        "flag": "--pid-decode",
+        "type": "bool",
+        "parser_default": false,
+        "status": "honored",
+        "aliases": [
+          "--no-pid-decode"
+        ],
+        "help": "Decode with NVIDIA PiD's pixel-diffusion super-resolving decoder instead of the standard VAE. First run downloads two separate Hugging Face checkpoints (~8GB total); google/gemma-2-2b-it is gated and requires accepting its license + `hf auth login`."
+      },
+      {
+        "flag": "--pid-degrade-sigma",
+        "type": "float",
+        "parser_default": 0.0,
+        "status": "honored",
+        "help": "With --pid-decode, deliberately noise the latent to this flow-matching sigma before decoding (0.0-0.8). PiD's LQ gate was distilled on latents noised at sigma~U[0.0, 0.8]; a fully clean latent (the default, sigma=0.0) is the input it saw least during training, which can show up as over-textured detail invented on smooth areas like skin. Try 0.2 if you see that. Ignored without --pid-decode."
+      },
+      {
+        "flag": "--small-decoder",
+        "type": "bool",
+        "parser_default": false,
+        "status": "conditional",
+        "aliases": [
+          "--no-small-decoder"
+        ],
+        "help": "Decode with black-forest-labs/FLUX.2-small-decoder, a distilled VAE decoder with about half the parameters of the standard one. Decoding is faster and needs less memory; images are almost the same. First run downloads ~250 MB. Cannot be used with --pid-decode.",
+        "condition": "runs without --pid-decode",
+        "reason": "PiD replaces the VAE decoder; setting both flags exits with an error."
+      },
+      {
+        "flag": "--make-conf",
+        "type": "bool",
+        "parser_default": false,
+        "status": "honored",
+        "aliases": [
+          "--metadata"
+        ],
+        "help": "Write the generation parameters to a JSON sidecar (<output>.metadata.json). Use it again with --config-from-conf/-C."
+      },
+      {
+        "flag": "--no-exif",
+        "type": "bool",
+        "parser_default": false,
+        "status": "honored",
+        "aliases": [
+          "--no-metadata"
+        ],
+        "help": "Do not embed generation metadata (EXIF UserComment and friends) in the output image. Independent of --make-conf, which writes the JSON sidecar."
+      },
+      {
+        "flag": "--output",
+        "type": "str",
+        "parser_default": "image.png",
+        "status": "honored",
+        "help": "The filename for the output image. Default is \"image.png\"."
+      },
+      {
+        "flag": "--stepwise-image-output-dir",
+        "type": "str",
+        "parser_default": null,
+        "status": "honored",
+        "help": "[EXPERIMENTAL] Output dir to write step-wise images and their final composite image to. This feature may change in future versions."
+      },
+      {
+        "flag": "--vae-full-precision",
+        "type": "bool",
+        "parser_default": false,
+        "status": "honored",
+        "aliases": [
+          "--no-vae-full-precision"
+        ],
+        "help": "Decode each VAE block on the full image in fp32, as the earlier decode did, not in bf16 row strips. The decode needs more memory (8.6 GB at 1024x1024, compared with 1.6 GB)."
+      }
+    ],
+    "traits": {
+      "lora": true,
+      "img2img": true,
+      "controlnet": false,
+      "outpaint": false,
+      "metadata_config": true
+    }
+  },
+  {
+    "command": "mflux-generate-flux2-edit",
+    "module": "mflux.models.flux2.cli.flux2_edit_generate",
+    "coverage": "full",
+    "description": "Generate an image using Flux2 Klein Edit with image conditioning.",
+    "options": [
+      {
+        "flag": "--verbose",
+        "type": "bool",
+        "parser_default": false,
+        "status": "honored",
+        "aliases": [
+          "-v"
+        ],
+        "help": "Enable verbose (debug-level) logging."
+      },
+      {
+        "flag": "--battery-percentage-stop-limit",
+        "type": "int",
+        "parser_default": 5,
+        "status": "honored",
+        "aliases": [
+          "-B"
+        ],
+        "help": "On Macs powered by battery, stop image generation when battery reaches this percentage. Default: 5"
+      },
+      {
+        "flag": "--low-ram",
+        "type": "bool",
+        "parser_default": false,
+        "status": "honored",
+        "help": "Enable low-RAM mode to reduce memory usage (may impact performance)."
+      },
+      {
+        "flag": "--mlx-cache-limit-gb",
+        "type": "float",
+        "parser_default": null,
+        "status": "honored",
+        "help": "Limit MLX cache size in GB without enabling full low-RAM mode (e.g. 8 or 16)."
+      },
+      {
+        "flag": "--vae-tiling",
+        "type": "bool",
+        "parser_default": false,
+        "status": "conditional",
+        "help": "Decode the image in overlapping tiles to reduce peak memory during the VAE decode phase, without enabling full low-RAM mode. Implied by --low-ram.",
+        "condition": "the encode of an input image",
+        "reason": "--vae-tiling and --vae-tile-size change only the encode of an input image. The decode does not use tiles. It uses row strips with full-image GroupNorm statistics, or the full image with --vae-full-precision."
+      },
+      {
+        "flag": "--vae-tile-size",
+        "type": "int",
+        "parser_default": null,
+        "status": "conditional",
+        "help": "Tile size in pixels for tiled VAE decoding (default: 512, minimum: 128, multiple of 16). Smaller tiles (e.g. 256) further reduce peak memory. Implies --vae-tiling.",
+        "condition": "the encode of an input image",
+        "reason": "--vae-tiling and --vae-tile-size change only the encode of an input image. The decode does not use tiles. It uses row strips with full-image GroupNorm statistics, or the full image with --vae-full-precision."
+      },
+      {
+        "flag": "--model",
+        "type": "str",
+        "parser_default": null,
+        "status": "honored",
+        "aliases": [
+          "-m"
+        ],
+        "help": "The model to use: a built-in model name (krea-2, krea-2-raw, krea-2-controlnet-depth, dev, schnell, dev-kontext, dev-fill, dev-redux, dev-depth, dev-controlnet-canny, schnell-controlnet-canny, dev-controlnet-upscaler, dev-fill-catvton, krea-dev, flux2-klein-4b, flux3-image-klein, flux3-image-klein-base, iris-3b, iris-3b-base, sensenova-u1.5, dreamlite, dreamlite-mobile, flux2-klein-9b, flux2-klein-9b-kv, flux2-klein-base-4b, flux2-klein-base-9b, qwen-image, qwen-image-edit, qwen-image-edit-2511, fibo, fibo-lite, fibo-edit, fibo-edit-rmbg, fibo2, fibo2-edit-turbo, z-image, ming-image-design, lens-turbo, z-image-turbo-controlnet-union-2.1, z-image-turbo, seedvr2-3b, ernie-image, ernie-image-turbo, qwen-image-2.1-turbo-controlnet-union, seedvr2-7b, ideogram-4-fp8, ideogram-4.6-dev, boogu-image-turbo, moss-image-sft, moss-image-base, qwen-image-2.1, qwen-image-2.1-turbo, qwen-image-2.1-controlnet-union, anima-turbo, anima-aesthetic, anima-base) or any of its aliases, a HuggingFace repo org/model, or a local path."
+      },
+      {
+        "flag": "--base-model",
+        "type": "str",
+        "parser_default": null,
+        "status": "honored",
+        "help": "When using a third-party HuggingFace model or local path, explicitly name the built-in model it is based on (e.g. dev, schnell, qwen-image)."
+      },
+      {
+        "flag": "--quantize",
+        "type": "str",
+        "parser_default": null,
+        "status": "honored",
+        "aliases": [
+          "-q"
+        ],
+        "choices": [
+          "3",
+          "4",
+          "5",
+          "6",
+          "8",
+          "16",
+          "bf16",
+          "none"
+        ],
+        "help": "Quantization level: 3, 4, 5, 6 or 8 bits, 16 or bf16 for unquantized weights. A built-in model loads the mflux-community repo of that level. none (or off, 0) loads the upstream weights unquantized. Without -q, the level comes from the Mac's memory."
+      },
+      {
+        "flag": "--compute-precision",
+        "type": "str",
+        "parser_default": null,
+        "status": "honored",
+        "choices": [
+          "float16"
+        ],
+        "help": "Run the inside of the attention and feed-forward layers in this precision; the residual stream, norms, text encoder and VAE keep the model's own. float16 helps most on GPUs with slow bfloat16 (Apple M1 and M2); the gain is small or zero on M4 and M5. The image changes slightly for the same seed. Default: off."
+      },
+      {
+        "flag": "--small-text-encoder",
+        "type": "bool",
+        "parser_default": false,
+        "status": "conditional",
+        "aliases": [
+          "--no-small-text-encoder"
+        ],
+        "help": "[EXPERIMENTAL] Use a smaller text encoder. On FLUX.2-klein-4B / klein-base-4B: Qwen3-0.6B + the AiArtLab/qwen3-0.6b-4b-adapter in place of Qwen3-4B (needs 1-6 GB less memory for weights depending on -q, downloads ~2.4 GB instead of ~8.0 GB, prompts are capped at 256 tokens). On FLUX.2-klein-9B / klein-9b-kv / klein-base-9B: the pruned 5.1B encoder from SearchingMan/FLUX.2-klein-9B-Text-Encoder-Pruned-5.1B, downloads ~10.2 GB instead of ~16.4 GB. Fine details can drift from the native encoder.",
+        "condition": "FLUX.2-klein-4B / klein-base-4B and klein-9B / klein-9b-kv / klein-base-9B",
+        "reason": "the small encoders only fit the 4B and 9B conditioning widths; any other model exits with an error."
+      },
+      {
+        "flag": "--lora-style",
+        "type": "str",
+        "parser_default": null,
+        "status": "honored",
+        "choices": [
+          "couple",
+          "font",
+          "home",
+          "identity",
+          "illustration",
+          "portrait",
+          "ppt",
+          "sandstorm",
+          "sparklers",
+          "storyboard"
+        ],
+        "help": "Style of the LoRA to use (e.g., 'storyboard' for film storyboard style)"
+      },
+      {
+        "flag": "--lora",
+        "type": "str",
+        "parser_default": null,
+        "status": "honored",
+        "nargs": "+",
+        "help": "Add a LoRA as an atomic PATH with optional SCALE (default 1.0). Repeatable: --lora A.safetensors 0.7 --lora B.safetensors. PATH accepts local files, HuggingFace repos (org/model), or collection format (repo:filename.safetensors). Preferred over --lora-paths/--lora-scales."
+      },
+      {
+        "flag": "--lora-paths",
+        "type": "str",
+        "parser_default": null,
+        "status": "honored",
+        "nargs": "*",
+        "help": "[DEPRECATED: use --lora] LoRA paths: local files, HuggingFace repos (org/model), or collection format (repo:filename.safetensors). Pass it with no values to run without the LoRAs a --config-from-conf sidecar would otherwise restore."
+      },
+      {
+        "flag": "--lora-scales",
+        "type": "float",
+        "parser_default": null,
+        "status": "honored",
+        "nargs": "*",
+        "help": "[DEPRECATED: use --lora] Scaling factor to adjust the impact of LoRA weights on the model. A value of 1.0 applies the LoRA weights as they are."
+      },
+      {
+        "flag": "--bake-lora",
+        "type": "bool",
+        "parser_default": true,
+        "status": "honored",
+        "aliases": [
+          "--no-bake-lora"
+        ],
+        "help": "Merge LoRA/LoKr deltas into base weights after load (default: on). Use --no-bake-lora to keep runtime adapters."
+      },
+      {
+        "flag": "--image-paths",
+        "type": "path",
+        "parser_default": null,
+        "status": "honored",
+        "nargs": "+",
+        "help": "Local paths to one or more init images. For single image editing, provide one path. For multiple image editing, provide multiple paths."
+      },
+      {
+        "flag": "--prompt",
+        "type": "str",
+        "parser_default": null,
+        "status": "honored",
+        "help": "The textual description of the image to generate.",
+        "choice_group": 0
+      },
+      {
+        "flag": "--prompt-file",
+        "type": "path",
+        "parser_default": null,
+        "status": "honored",
+        "help": "Path to a file containing the prompt text. The file will be re-read before each generation, allowing you to edit the prompt between iterations when using multiple seeds without restarting the program.",
+        "choice_group": 0
+      },
+      {
+        "flag": "--negative-prompt",
+        "type": "str",
+        "parser_default": "",
+        "status": "rejected",
+        "help": "The negative prompt to guide what the model should not generate.",
+        "reason": "FLUX.2 has no negative branch; the CLI exits with an error when this is set."
+      },
+      {
+        "flag": "--seed",
+        "type": "int",
+        "parser_default": null,
+        "status": "honored",
+        "nargs": "+",
+        "help": "Specify 1+ Entropy Seeds (Default is 1 time-based random-seed)"
+      },
+      {
+        "flag": "--auto-seeds",
+        "type": "int",
+        "parser_default": -1,
+        "status": "honored",
+        "help": "Auto generate N Entropy Seeds (random ints between 0 and 1 billion"
+      },
+      {
+        "flag": "--scheduler",
+        "type": "str",
+        "parser_default": "linear",
+        "status": "honored",
+        "help": "Choose from implemented schedulers (linear only for now). Or bring your own: 'your_package.some_module.FooScheduler'"
+      },
+      {
+        "flag": "--height",
+        "type": "int-or-scale",
+        "parser_default": "auto",
+        "status": "honored",
+        "help": "Image height (Default is source image height)"
+      },
+      {
+        "flag": "--width",
+        "type": "int-or-scale",
+        "parser_default": "auto",
+        "status": "honored",
+        "help": "Image width (Default is source image width)"
+      },
+      {
+        "flag": "--steps",
+        "type": "int",
+        "parser_default": null,
+        "status": "honored",
+        "help": "Inference Steps"
+      },
+      {
+        "flag": "--guidance",
+        "type": "float",
+        "parser_default": null,
+        "status": "conditional",
+        "help": "Guidance Scale (Default varies by tool: 3.5 for most, 30 for fill tools, 10 for depth)",
+        "condition": "base (non-distilled) FLUX.2 checkpoints",
+        "reason": "distilled checkpoints require guidance 1.0; any other value exits with an error."
+      },
+      {
+        "flag": "--config-from-conf",
+        "type": "path",
+        "parser_default": null,
+        "status": "honored",
+        "aliases": [
+          "--config-from-metadata",
+          "-C"
+        ],
+        "help": "Use the parameters from a JSON sidecar that --make-conf wrote. Arguments that you give on the command line override the sidecar values."
+      },
+      {
+        "flag": "--small-decoder",
+        "type": "bool",
+        "parser_default": false,
+        "status": "honored",
+        "aliases": [
+          "--no-small-decoder"
+        ],
+        "help": "Decode with black-forest-labs/FLUX.2-small-decoder, a distilled VAE decoder with about half the parameters of the standard one. Decoding is faster and needs less memory; images are almost the same. First run downloads ~250 MB. Cannot be used with --pid-decode."
+      },
+      {
+        "flag": "--make-conf",
+        "type": "bool",
+        "parser_default": false,
+        "status": "honored",
+        "aliases": [
+          "--metadata"
+        ],
+        "help": "Write the generation parameters to a JSON sidecar (<output>.metadata.json). Use it again with --config-from-conf/-C."
+      },
+      {
+        "flag": "--no-exif",
+        "type": "bool",
+        "parser_default": false,
+        "status": "honored",
+        "aliases": [
+          "--no-metadata"
+        ],
+        "help": "Do not embed generation metadata (EXIF UserComment and friends) in the output image. Independent of --make-conf, which writes the JSON sidecar."
+      },
+      {
+        "flag": "--output",
+        "type": "str",
+        "parser_default": "image.png",
+        "status": "honored",
+        "help": "The filename for the output image. Default is \"image.png\"."
+      },
+      {
+        "flag": "--stepwise-image-output-dir",
+        "type": "str",
+        "parser_default": null,
+        "status": "honored",
+        "help": "[EXPERIMENTAL] Output dir to write step-wise images and their final composite image to. This feature may change in future versions."
+      },
+      {
+        "flag": "--vae-full-precision",
+        "type": "bool",
+        "parser_default": false,
+        "status": "honored",
+        "aliases": [
+          "--no-vae-full-precision"
+        ],
+        "help": "Decode each VAE block on the full image in fp32, as the earlier decode did, not in bf16 row strips. The decode needs more memory (8.6 GB at 1024x1024, compared with 1.6 GB)."
+      }
+    ],
+    "traits": {
+      "lora": true,
+      "img2img": false,
+      "controlnet": false,
+      "outpaint": false,
+      "metadata_config": true
+    }
+  },
+  {
+    "command": "mflux-generate-z-image-turbo",
+    "module": "mflux.models.z_image.cli.z_image_turbo_generate",
+    "coverage": "full",
+    "description": "Generate an image using Z-Image Turbo based on a prompt.",
+    "options": [
+      {
+        "flag": "--verbose",
+        "type": "bool",
+        "parser_default": false,
+        "status": "honored",
+        "aliases": [
+          "-v"
+        ],
+        "help": "Enable verbose (debug-level) logging."
+      },
+      {
+        "flag": "--battery-percentage-stop-limit",
+        "type": "int",
+        "parser_default": 5,
+        "status": "honored",
+        "aliases": [
+          "-B"
+        ],
+        "help": "On Macs powered by battery, stop image generation when battery reaches this percentage. Default: 5"
+      },
+      {
+        "flag": "--low-ram",
+        "type": "bool",
+        "parser_default": false,
+        "status": "honored",
+        "help": "Enable low-RAM mode to reduce memory usage (may impact performance)."
+      },
+      {
+        "flag": "--mlx-cache-limit-gb",
+        "type": "float",
+        "parser_default": null,
+        "status": "honored",
+        "help": "Limit MLX cache size in GB without enabling full low-RAM mode (e.g. 8 or 16)."
+      },
+      {
+        "flag": "--vae-tiling",
+        "type": "bool",
+        "parser_default": false,
+        "status": "conditional",
+        "help": "Decode the image in overlapping tiles to reduce peak memory during the VAE decode phase, without enabling full low-RAM mode. Implied by --low-ram.",
+        "condition": "the encode of an input image",
+        "reason": "--vae-tiling and --vae-tile-size change only the encode of an input image. The decode does not use tiles. It uses row strips with full-image GroupNorm statistics, or the full image with --vae-full-precision."
+      },
+      {
+        "flag": "--vae-tile-size",
+        "type": "int",
+        "parser_default": null,
+        "status": "conditional",
+        "help": "Tile size in pixels for tiled VAE decoding (default: 512, minimum: 128, multiple of 16). Smaller tiles (e.g. 256) further reduce peak memory. Implies --vae-tiling.",
+        "condition": "the encode of an input image",
+        "reason": "--vae-tiling and --vae-tile-size change only the encode of an input image. The decode does not use tiles. It uses row strips with full-image GroupNorm statistics, or the full image with --vae-full-precision."
+      },
+      {
+        "flag": "--model",
+        "type": "str",
+        "parser_default": null,
+        "status": "honored",
+        "aliases": [
+          "-m"
+        ],
+        "help": "The model to use: a built-in model name (krea-2, krea-2-raw, krea-2-controlnet-depth, dev, schnell, dev-kontext, dev-fill, dev-redux, dev-depth, dev-controlnet-canny, schnell-controlnet-canny, dev-controlnet-upscaler, dev-fill-catvton, krea-dev, flux2-klein-4b, flux3-image-klein, flux3-image-klein-base, iris-3b, iris-3b-base, sensenova-u1.5, dreamlite, dreamlite-mobile, flux2-klein-9b, flux2-klein-9b-kv, flux2-klein-base-4b, flux2-klein-base-9b, qwen-image, qwen-image-edit, qwen-image-edit-2511, fibo, fibo-lite, fibo-edit, fibo-edit-rmbg, fibo2, fibo2-edit-turbo, z-image, ming-image-design, lens-turbo, z-image-turbo-controlnet-union-2.1, z-image-turbo, seedvr2-3b, ernie-image, ernie-image-turbo, qwen-image-2.1-turbo-controlnet-union, seedvr2-7b, ideogram-4-fp8, ideogram-4.6-dev, boogu-image-turbo, moss-image-sft, moss-image-base, qwen-image-2.1, qwen-image-2.1-turbo, qwen-image-2.1-controlnet-union, anima-turbo, anima-aesthetic, anima-base) or any of its aliases, a HuggingFace repo org/model, or a local path."
+      },
+      {
+        "flag": "--base-model",
+        "type": "str",
+        "parser_default": null,
+        "status": "honored",
+        "help": "When using a third-party HuggingFace model or local path, explicitly name the built-in model it is based on (e.g. dev, schnell, qwen-image)."
+      },
+      {
+        "flag": "--quantize",
+        "type": "str",
+        "parser_default": null,
+        "status": "honored",
+        "aliases": [
+          "-q"
+        ],
+        "choices": [
+          "3",
+          "4",
+          "5",
+          "6",
+          "8",
+          "16",
+          "bf16",
+          "none"
+        ],
+        "help": "Quantization level: 3, 4, 5, 6 or 8 bits, 16 or bf16 for unquantized weights. A built-in model loads the mflux-community repo of that level. none (or off, 0) loads the upstream weights unquantized. Without -q, the level comes from the Mac's memory."
+      },
+      {
+        "flag": "--compute-precision",
+        "type": "str",
+        "parser_default": null,
+        "status": "honored",
+        "choices": [
+          "float16"
+        ],
+        "help": "Run the inside of the attention and feed-forward layers in this precision; the residual stream, norms, text encoder and VAE keep the model's own. float16 helps most on GPUs with slow bfloat16 (Apple M1 and M2); the gain is small or zero on M4 and M5. The image changes slightly for the same seed. Default: off."
+      },
+      {
+        "flag": "--lora-style",
+        "type": "str",
+        "parser_default": null,
+        "status": "honored",
+        "choices": [
+          "couple",
+          "font",
+          "home",
+          "identity",
+          "illustration",
+          "portrait",
+          "ppt",
+          "sandstorm",
+          "sparklers",
+          "storyboard"
+        ],
+        "help": "Style of the LoRA to use (e.g., 'storyboard' for film storyboard style)"
+      },
+      {
+        "flag": "--lora",
+        "type": "str",
+        "parser_default": null,
+        "status": "honored",
+        "nargs": "+",
+        "help": "Add a LoRA as an atomic PATH with optional SCALE (default 1.0). Repeatable: --lora A.safetensors 0.7 --lora B.safetensors. PATH accepts local files, HuggingFace repos (org/model), or collection format (repo:filename.safetensors). Preferred over --lora-paths/--lora-scales."
+      },
+      {
+        "flag": "--lora-paths",
+        "type": "str",
+        "parser_default": null,
+        "status": "honored",
+        "nargs": "*",
+        "help": "[DEPRECATED: use --lora] LoRA paths: local files, HuggingFace repos (org/model), or collection format (repo:filename.safetensors). Pass it with no values to run without the LoRAs a --config-from-conf sidecar would otherwise restore."
+      },
+      {
+        "flag": "--lora-scales",
+        "type": "float",
+        "parser_default": null,
+        "status": "honored",
+        "nargs": "*",
+        "help": "[DEPRECATED: use --lora] Scaling factor to adjust the impact of LoRA weights on the model. A value of 1.0 applies the LoRA weights as they are."
+      },
+      {
+        "flag": "--bake-lora",
+        "type": "bool",
+        "parser_default": true,
+        "status": "honored",
+        "aliases": [
+          "--no-bake-lora"
+        ],
+        "help": "Merge LoRA/LoKr deltas into base weights after load (default: on). Use --no-bake-lora to keep runtime adapters."
+      },
+      {
+        "flag": "--prompt",
+        "type": "str",
+        "parser_default": null,
+        "status": "honored",
+        "help": "The textual description of the image to generate.",
+        "choice_group": 0
+      },
+      {
+        "flag": "--prompt-file",
+        "type": "path",
+        "parser_default": null,
+        "status": "honored",
+        "help": "Path to a file containing the prompt text. The file will be re-read before each generation, allowing you to edit the prompt between iterations when using multiple seeds without restarting the program.",
+        "choice_group": 0
+      },
+      {
+        "flag": "--negative-prompt",
+        "type": "str",
+        "parser_default": "",
+        "status": "ignored",
+        "help": "The negative prompt to guide what the model should not generate.",
+        "reason": "CFG is disabled on Z-Image Turbo, so the negative prompt is never encoded."
+      },
+      {
+        "flag": "--seed",
+        "type": "int",
+        "parser_default": null,
+        "status": "honored",
+        "nargs": "+",
+        "help": "Specify 1+ Entropy Seeds (Default is 1 time-based random-seed)"
+      },
+      {
+        "flag": "--auto-seeds",
+        "type": "int",
+        "parser_default": -1,
+        "status": "honored",
+        "help": "Auto generate N Entropy Seeds (random ints between 0 and 1 billion"
+      },
+      {
+        "flag": "--scheduler",
+        "type": "str",
+        "parser_default": "linear",
+        "status": "honored",
+        "help": "Choose from implemented schedulers (linear only for now). Or bring your own: 'your_package.some_module.FooScheduler'"
+      },
+      {
+        "flag": "--height",
+        "type": "int-or-scale",
+        "parser_default": "auto",
+        "status": "honored",
+        "help": "Image height (Default is source image height)"
+      },
+      {
+        "flag": "--width",
+        "type": "int-or-scale",
+        "parser_default": "auto",
+        "status": "honored",
+        "help": "Image width (Default is source image width)"
+      },
+      {
+        "flag": "--steps",
+        "type": "int",
+        "parser_default": null,
+        "status": "honored",
+        "help": "Inference Steps"
+      },
+      {
+        "flag": "--guidance",
+        "type": "float",
+        "parser_default": null,
+        "status": "ignored",
+        "help": "Guidance Scale (Default varies by tool: 3.5 for most, 30 for fill tools, 10 for depth)",
+        "reason": "Z-Image Turbo is guidance-distilled; guidance is forced to 0.0."
+      },
+      {
+        "flag": "--config-from-conf",
+        "type": "path",
+        "parser_default": null,
+        "status": "honored",
+        "aliases": [
+          "--config-from-metadata",
+          "-C"
+        ],
+        "help": "Use the parameters from a JSON sidecar that --make-conf wrote. Arguments that you give on the command line override the sidecar values."
+      },
+      {
+        "flag": "--image",
+        "type": "str",
+        "parser_default": null,
+        "status": "honored",
+        "nargs": "+",
+        "help": "Init image as an atomic PATH with optional STRENGTH (default 0.4): --image photo.jpg 0.6. Preferred over --image-path/--image-strength."
+      },
+      {
+        "flag": "--image-path",
+        "type": "path",
+        "parser_default": null,
+        "status": "honored",
+        "help": "[DEPRECATED: use --image] Local path to init image"
+      },
+      {
+        "flag": "--image-strength",
+        "type": "float",
+        "parser_default": 0.4,
+        "status": "honored",
+        "help": "[DEPRECATED: use --image] Controls how strongly the init image influences the output image. A value of 0.0 means no influence. (Default is 0.4)"
+      },
+      {
+        "flag": "--pid-decode",
+        "type": "bool",
+        "parser_default": false,
+        "status": "honored",
+        "aliases": [
+          "--no-pid-decode"
+        ],
+        "help": "Decode with NVIDIA PiD's pixel-diffusion super-resolving decoder instead of the standard VAE. First run downloads two separate Hugging Face checkpoints (~8GB total); google/gemma-2-2b-it is gated and requires accepting its license + `hf auth login`."
+      },
+      {
+        "flag": "--pid-degrade-sigma",
+        "type": "float",
+        "parser_default": 0.0,
+        "status": "honored",
+        "help": "With --pid-decode, deliberately noise the latent to this flow-matching sigma before decoding (0.0-0.8). PiD's LQ gate was distilled on latents noised at sigma~U[0.0, 0.8]; a fully clean latent (the default, sigma=0.0) is the input it saw least during training, which can show up as over-textured detail invented on smooth areas like skin. Try 0.2 if you see that. Ignored without --pid-decode."
+      },
+      {
+        "flag": "--float32",
+        "type": "bool",
+        "parser_default": false,
+        "status": "honored",
+        "aliases": [
+          "--no-float32"
+        ],
+        "help": "Run the transformer hidden stream in float32, as in mflux 0.20 and earlier. On an M5, the default bfloat16 stream is about 30%% faster. The two streams give slightly different images for the same seed. Use this flag to reproduce an image from an older release."
+      },
+      {
+        "flag": "--ssd-stream",
+        "type": "bool",
+        "parser_default": false,
+        "status": "honored",
+        "aliases": [
+          "--no-ssd-stream"
+        ],
+        "help": "Keep only the layer that is running in memory and read each layer from the model's saved shards on the SSD just before it runs (and one layer ahead while it computes). Needs weight files that name each layer as the model does: an mflux-save folder or a mflux-community repo, or for Qwen-Image-2.1 also the original repo. Meant for Macs whose RAM is smaller than the model; see the README of the model."
+      },
+      {
+        "flag": "--small-text-encoder",
+        "type": "bool",
+        "parser_default": false,
+        "status": "honored",
+        "aliases": [
+          "--no-small-text-encoder"
+        ],
+        "help": "Replace Z-Image-Turbo's Qwen3-4B text encoder with the distilled Qwen3-1.7B student and adapter from SearchingMan/Z-Image-Turbo-student-adapter. Downloads ~3.6 GB instead of ~8.0 GB. Text drawn in the image, attribute binding and non-English prompts come out worse than with the native encoder. See the Z-Image README."
+      },
+      {
+        "flag": "--make-conf",
+        "type": "bool",
+        "parser_default": false,
+        "status": "honored",
+        "aliases": [
+          "--metadata"
+        ],
+        "help": "Write the generation parameters to a JSON sidecar (<output>.metadata.json). Use it again with --config-from-conf/-C."
+      },
+      {
+        "flag": "--no-exif",
+        "type": "bool",
+        "parser_default": false,
+        "status": "honored",
+        "aliases": [
+          "--no-metadata"
+        ],
+        "help": "Do not embed generation metadata (EXIF UserComment and friends) in the output image. Independent of --make-conf, which writes the JSON sidecar."
+      },
+      {
+        "flag": "--output",
+        "type": "str",
+        "parser_default": "image.png",
+        "status": "honored",
+        "help": "The filename for the output image. Default is \"image.png\"."
+      },
+      {
+        "flag": "--stepwise-image-output-dir",
+        "type": "str",
+        "parser_default": null,
+        "status": "honored",
+        "help": "[EXPERIMENTAL] Output dir to write step-wise images and their final composite image to. This feature may change in future versions."
+      },
+      {
+        "flag": "--vae-full-precision",
+        "type": "bool",
+        "parser_default": false,
+        "status": "honored",
+        "aliases": [
+          "--no-vae-full-precision"
+        ],
+        "help": "Decode each VAE block on the full image in fp32, as the earlier decode did, not in bf16 row strips. The decode needs more memory (8.6 GB at 1024x1024, compared with 1.6 GB)."
+      }
+    ],
+    "traits": {
+      "lora": true,
+      "img2img": true,
+      "controlnet": false,
+      "outpaint": false,
+      "metadata_config": true
+    }
+  }
+]

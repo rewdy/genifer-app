@@ -33,6 +33,58 @@ struct StorageAndWorkflowTests {
         #expect(afterFav.favorites == ["a", "z"])
     }
 
+    @Test func legacyStateMigrationAndIndependentCredentials() throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let paths = AppPaths(supportDirectory: dir)
+        let state = StateStore(url: paths.stateURL)
+        try Data(#"{"lastModelID":"cloud/a","lastAspectRatio":"1:1","favorites":["cloud/a"]}"#.utf8).write(to: paths.stateURL)
+        #expect(state.load().lastCloudModelID == "cloud/a")
+        #expect(state.load().lastSource == .cloud)
+        try state.update {
+            $0.lastSource = .local
+            $0.setModelID("local:flux:q4", for: .local)
+        }
+        #expect(state.load().lastCloudModelID == "cloud/a")
+        #expect(state.load().lastLocalModelID == "local:flux:q4")
+        #expect(state.load().favorites == ["cloud/a"])
+        let service = "com.genifer.app.tests.\(UUID())"
+        let cloud = KeychainStore(service: service)
+        let hf = KeychainStore.huggingFace(service: service)
+        defer { try? cloud.deleteSecret(); try? hf.deleteSecret() }
+        try cloud.saveSecret("cloud-secret")
+        try hf.saveSecret("hf-first")
+        try hf.saveSecret("hf-second")
+        #expect(cloud.loadSecret() == "cloud-secret")
+        #expect(hf.loadSecret() == "hf-second")
+        try hf.deleteSecret()
+        #expect(hf.loadSecret() == nil)
+        #expect(cloud.loadSecret() == "cloud-secret")
+        let json = try String(contentsOf: paths.stateURL, encoding: .utf8)
+        #expect(!json.contains("secret"))
+        #expect(!json.contains("hf-second"))
+    }
+
+    @Test func legacyHistoryAndLocalProvenanceRoundTrip() throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let paths = AppPaths(supportDirectory: dir)
+        let legacy = #"{"version":1,"entries":[{"id":"2C1599AF-FB7C-4D8B-ABAA-6DA0A25C8BFE","prompt":"old","modelID":"cloud/a","aspectRatio":"1:1","background":"","outputFormat":"","path":"/tmp/old.png","createdAt":"2026-01-01T00:00:00Z"}]}"#
+        try Data(legacy.utf8).write(to: paths.historyURL)
+        let store = HistoryStore(url: paths.historyURL)
+        #expect(store.load().entries.first?.modelSource == .cloud)
+        let config = LocalGenerationConfiguration(id: "small", width: 512, height: 512, aspectRatio: "1:1", steps: 4, guidance: 1, cacheLimitBytes: 1, peakMemoryBytes: 100)
+        let local = LocalGenerationProvenance(modelID: "local:flux:q4", revision: "hash", runtimeVersion: "runtime", configuration: config)
+        let entry = HistoryEntry(prompt: "new", modelID: local.modelID, seed: 42, path: "/tmp/new.png", source: .local, local: local)
+        _ = try store.append(entry)
+        #expect(store.load().entries.count == 2)
+        #expect(store.load().entries.first?.local == local)
+        #expect(store.load().entries.first?.seed == 42)
+        try Data("corrupt".utf8).write(to: paths.runtimeManifestURL)
+        try Data("corrupt".utf8).write(to: paths.modelInstallationsURL)
+        #expect(store.load().entries.count == 2)
+    }
+
     @Test func pricingCacheTTLAndVersionCheck() throws {
         let dir = try makeTempDir()
         defer { try? FileManager.default.removeItem(at: dir) }

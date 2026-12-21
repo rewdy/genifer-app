@@ -98,6 +98,10 @@ struct ComposerView: View {
                     .padding(.leading, 2)
             }
 
+            if model.source == .local {
+                Text(model.selectedModel?.availability.isReady == true ? "On-device · No provider charge" : "Select and install a fitting local model to generate.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             // Capability-adaptive options bar + Generate / Cancel
             HStack(spacing: 10) {
                 if let caps = model.selectedModel?.capabilities {
@@ -111,7 +115,16 @@ struct ComposerView: View {
                         .help("Attach reference image (or drag & drop / ⌘V)")
                     }
 
-                    if !caps.aspectRatios.isEmpty {
+                    if model.source == .local, !model.fittingConfigurations.isEmpty {
+                        Picker("Size", selection: Binding(get: { model.draft.local?.configuration.id ?? "" }, set: { id in
+                            if let configuration = model.fittingConfigurations.first(where: { $0.id == id }) { model.chooseLocalConfiguration(configuration) }
+                        })) {
+                            ForEach(model.fittingConfigurations) { configuration in Text(configuration.id).tag(configuration.id) }
+                        }
+                        .labelsHidden().pickerStyle(.menu).controlSize(.small)
+                        .help("Qualified local image dimensions")
+                        .help(unavailableSizeExplanation)
+                    } else if model.source == .cloud, !caps.aspectRatios.isEmpty {
                         Picker("Aspect Ratio", selection: $model.draft.aspectRatio) {
                             ForEach(caps.aspectRatios, id: \.self) { ratio in
                                 Text(ratio).tag(ratio)
@@ -202,6 +215,14 @@ struct ComposerView: View {
         }
         .padding(14)
         .background(Color(nsColor: .windowBackgroundColor))
+    }
+
+    private var unavailableSizeExplanation: String {
+        let detail = model.selectedModel.flatMap { model.localDetails[$0.id] }
+        let qualified = detail?.variant.identity.configurations ?? []
+        guard qualified.count > model.fittingConfigurations.count else { return "Qualified local image dimensions" }
+        let names = qualified.filter { !model.fittingConfigurations.contains($0) }.map(\.id).joined(separator: ", ")
+        return "Larger sizes unavailable for this Mac's memory or storage: \(names)"
     }
 
     private var placeholderText: String {

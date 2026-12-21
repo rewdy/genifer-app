@@ -51,6 +51,7 @@ jobs:
           security set-keychain-settings -lut 3600 "$keychain"
           security unlock-keychain -p "$password" "$keychain"
           swift test --package-path GeniferCore
+          python3 -B scripts/test-local-worker.py
 
       - name: Build Release app
         run: |
@@ -63,6 +64,7 @@ jobs:
             version_args+=("MARKETING_VERSION=${RELEASE_TAG#v}")
           fi
 
+          scripts/prepare-local-runtime.sh
           xcodegen generate
           xcodebuild -project Genifer.xcodeproj \
             -scheme GeniferApp \
@@ -80,6 +82,17 @@ jobs:
           architectures="$(lipo -archs "$app/Contents/MacOS/Genifer")"
           echo "App architectures: $architectures"
           [[ " $architectures " == *" arm64 "* && " $architectures " == *" x86_64 "* ]]
+          runtime="$app/Contents/Resources/LocalRuntime"
+          test -x "$runtime/uv"
+          test "$(lipo -archs "$runtime/uv")" = arm64
+          test "$(shasum -a 256 "$runtime/uv" | cut -d ' ' -f 1)" = 94fee727893cd7a6020fb9167c859f4ac6d8efa03c711dd2cd3b604984c577d7
+          test -f "$runtime/worker.py"
+          test -f "$runtime/catalog.json"
+          test -f "$runtime/requirements.txt"
+          cmp "$runtime/requirements.txt" GeniferApp/Resources/LocalRuntime/requirements.txt
+          cmp "$runtime/catalog.json" GeniferApp/Resources/LocalRuntime/catalog.json
+          cmp "$runtime/worker.py" GeniferApp/Resources/LocalRuntime/worker.py
+          "$runtime/uv" --version
           codesign --verify --deep --strict "$app"
           ditto -c -k --sequesterRsrc --keepParent "$app" Genifer-macOS-universal.zip
 

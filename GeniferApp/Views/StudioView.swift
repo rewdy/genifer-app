@@ -90,7 +90,7 @@ struct StudioView: View {
                 Label("Refresh Models", systemImage: "arrow.clockwise")
             }
             .help("Refresh available models")
-            .disabled(model.isLoadingModels || !model.hasAPIKey)
+            .disabled(model.isLoadingModels)
 
             Button {
                 model.openOutputFolder()

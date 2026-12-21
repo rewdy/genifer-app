@@ -35,7 +35,9 @@ struct PreviewCanvasView: View {
                     Label(url.lastPathComponent, systemImage: "doc")
                         .lineLimit(1)
                         .truncationMode(.middle)
-                    if outcome.costUSD > 0 {
+                    if let local = outcome.local {
+                        Label("Local · \(local.configuration.width)×\(local.configuration.height)", systemImage: "desktopcomputer")
+                    } else if outcome.costUSD > 0 {
                         Label(ModelPrice.formatUSD(outcome.costUSD), systemImage: "dollarsign.circle")
                     }
                     if let seed = outcome.seed {
@@ -69,7 +71,7 @@ struct PreviewCanvasView: View {
                     Button("Re-generate") { model.regenerate() }
                         .disabled(model.isGenerating)
 
-                    if model.selectedModel?.capabilities.supportsSeed == true {
+                    if model.canVarySeed {
                         Button("Vary Seed") { model.varySeedAndGenerate() }
                             .disabled(model.isGenerating)
                     }
@@ -88,6 +90,8 @@ struct PreviewCanvasView: View {
                         Text("Write a prompt below and press ⌘↩ to generate.")
                             .font(.subheadline)
                             .foregroundStyle(.tertiary)
+                    } else if model.source == .local {
+                        Text("Select a local model to get started").font(.headline).foregroundStyle(.secondary)
                     } else if model.hasAPIKey {
                         Text("Select a model to get started")
                             .font(.headline)

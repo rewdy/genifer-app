@@ -1,0 +1,286 @@
+[
+  {
+    "id": "local:flux2-klein-4b:q4",
+    "name": "FLUX.2 Klein 4B Q4",
+    "repository": "mflux-community/flux2-klein-4b-mflux-q4",
+    "license": "Apache-2.0",
+    "gated": false,
+    "identity": {
+      "family": "flux2-klein-4b",
+      "quantization": "Q4",
+      "revision": "794cd159538149ad9830848508c31f0ea7088e58",
+      "runtimeVersion": "mflux-0.25.0/mlx-0.32.2/python-3.12.13",
+      "configurations": [
+        {
+          "id": "1024\u00d7768",
+          "width": 1024,
+          "height": 768,
+          "aspectRatio": "4:3",
+          "steps": 4,
+          "guidance": 1.0,
+          "cacheLimitBytes": 1073741824,
+          "maximumReferences": 1,
+          "maximumReferencePixels": 786432,
+          "peakMemoryBytes": 8329224620
+        },
+        {
+          "id": "512\u00d7512",
+          "width": 512,
+          "height": 512,
+          "aspectRatio": "1:1",
+          "steps": 4,
+          "guidance": 1.0,
+          "cacheLimitBytes": 1073741824,
+          "maximumReferences": 1,
+          "maximumReferencePixels": 262144,
+          "peakMemoryBytes": 7742858668
+        }
+      ],
+      "referenceMediaTypes": [
+        "image/png"
+      ],
+      "referenceMinWidth": 512,
+      "referenceMinHeight": 512
+    },
+    "files": [
+      {
+        "path": "text_encoder/0.safetensors",
+        "bytes": 2135435237,
+        "sha256": "e59ed2b6825cb8ae3d0ba1e8a43575a565d465ce4518b7d79d28020b19b639cd"
+      },
+      {
+        "path": "text_encoder/1.safetensors",
+        "bytes": 127582075,
+        "sha256": "edbdea3187bc4a0ad0e1ecb7152da8e6b344669413d9e45be5e7a2244f398ee3"
+      },
+      {
+        "path": "text_encoder/model.safetensors.index.json",
+        "bytes": 51332,
+        "gitBlobSHA1": "c5243cc3083c6cae3516aceac108510ebc088fb8"
+      },
+      {
+        "path": "tokenizer/chat_template.jinja",
+        "bytes": 4168,
+        "gitBlobSHA1": "01be9b307daa2d425f7c168c9fb145a286e0afb4"
+      },
+      {
+        "path": "tokenizer/tokenizer.json",
+        "bytes": 11422650,
+        "sha256": "be75606093db2094d7cd20f3c2f385c212750648bd6ea4fb2bf507a6a4c55506"
+      },
+      {
+        "path": "tokenizer/tokenizer_config.json",
+        "bytes": 376,
+        "gitBlobSHA1": "f05f2181d527a9b7a4c451a6d6be94bb4db5e329"
+      },
+      {
+        "path": "transformer/0.safetensors",
+        "bytes": 2145323769,
+        "sha256": "36796395e3946496f3e118f26fe22594b1d7d871342a59dd7824349d91c08266"
+      },
+      {
+        "path": "transformer/1.safetensors",
+        "bytes": 34727728,
+        "sha256": "9730ae148ca4f5ffc62860748b849a70987f0b7301588248bd98a2af9bc15070"
+      },
+      {
+        "path": "transformer/model.safetensors.index.json",
+        "bytes": 26908,
+        "gitBlobSHA1": "ea6683bb06706031bd4b948d6602444a09d8b5a8"
+      },
+      {
+        "path": "vae/0.safetensors",
+        "bytes": 165107888,
+        "sha256": "688ae0c3d2e93573ce8a6d3561d793cf6de5a4207b2e128cad6cd0d71e43b10f"
+      },
+      {
+        "path": "vae/model.safetensors.index.json",
+        "bytes": 17547,
+        "gitBlobSHA1": "5ae83dc6e107cf23caa90d73b5191339a0af9dd9"
+      }
+    ]
+  },
+  {
+    "id": "local:flux2-klein-4b:q6",
+    "name": "FLUX.2 Klein 4B Q6",
+    "repository": "mflux-community/flux2-klein-4b-mflux-q6",
+    "license": "Apache-2.0",
+    "gated": false,
+    "identity": {
+      "family": "flux2-klein-4b",
+      "quantization": "Q6",
+      "revision": "b9c78289d309f4836bb18a34134e1b05f7e497f4",
+      "runtimeVersion": "mflux-0.25.0/mlx-0.32.2/python-3.12.13",
+      "configurations": [
+        {
+          "id": "512\u00d7512",
+          "width": 512,
+          "height": 512,
+          "aspectRatio": "1:1",
+          "steps": 4,
+          "guidance": 1.0,
+          "cacheLimitBytes": 1073741824,
+          "maximumReferences": 0,
+          "peakMemoryBytes": 9598436268
+        }
+      ],
+      "referenceMediaTypes": [],
+      "referenceMinWidth": 0,
+      "referenceMinHeight": 0
+    },
+    "files": [
+      {
+        "path": "text_encoder/0.safetensors",
+        "bytes": 2141676588,
+        "sha256": "453da27e0998fcc709dcb417edfcd2534611a12e8bb3e7345e397a6fdf3f49cf"
+      },
+      {
+        "path": "text_encoder/1.safetensors",
+        "bytes": 1126908653,
+        "sha256": "cb78442ae33fe07ce4f97c50c08673591a37fe209e81b643d01e669f567331c0"
+      },
+      {
+        "path": "text_encoder/model.safetensors.index.json",
+        "bytes": 51332,
+        "gitBlobSHA1": "832f5b98f2fdc76eb2807a31c5c7da2625c3c408"
+      },
+      {
+        "path": "tokenizer/chat_template.jinja",
+        "bytes": 4168,
+        "gitBlobSHA1": "01be9b307daa2d425f7c168c9fb145a286e0afb4"
+      },
+      {
+        "path": "tokenizer/tokenizer.json",
+        "bytes": 11422650,
+        "sha256": "be75606093db2094d7cd20f3c2f385c212750648bd6ea4fb2bf507a6a4c55506"
+      },
+      {
+        "path": "tokenizer/tokenizer_config.json",
+        "bytes": 376,
+        "gitBlobSHA1": "f05f2181d527a9b7a4c451a6d6be94bb4db5e329"
+      },
+      {
+        "path": "transformer/0.safetensors",
+        "bytes": 2136462427,
+        "sha256": "9cec45e8b00d1be7d929aa3d27d384c4746e80f68c31b7375496c900d8857694"
+      },
+      {
+        "path": "transformer/1.safetensors",
+        "bytes": 1012473195,
+        "sha256": "aa3faf9d66883008548b706c45782032615f3bfceb23febcfd066aade0a10b1c"
+      },
+      {
+        "path": "transformer/model.safetensors.index.json",
+        "bytes": 26908,
+        "gitBlobSHA1": "0161b7416df40f3f059c876add90a82f46475804"
+      },
+      {
+        "path": "vae/0.safetensors",
+        "bytes": 165632190,
+        "sha256": "2e86093e1fc8c2166844db43df3c031466b41d0c5d981df82c91bb9365fa1736"
+      },
+      {
+        "path": "vae/model.safetensors.index.json",
+        "bytes": 17547,
+        "gitBlobSHA1": "f1661df24b18a96a032143aa30cc56c429dd3696"
+      }
+    ]
+  },
+  {
+    "id": "local:z-image-turbo:q4",
+    "name": "Z-Image Turbo Q4",
+    "repository": "mflux-community/z-image-turbo-mflux-q4",
+    "license": "Apache-2.0",
+    "gated": false,
+    "identity": {
+      "family": "z-image-turbo",
+      "quantization": "Q4",
+      "revision": "f427e257d8e6ffa03edd4d9ac554a05809da456c",
+      "runtimeVersion": "mflux-0.25.0/mlx-0.32.2/python-3.12.13",
+      "configurations": [
+        {
+          "id": "1024\u00d7768",
+          "width": 1024,
+          "height": 768,
+          "aspectRatio": "4:3",
+          "steps": 9,
+          "guidance": 0.0,
+          "cacheLimitBytes": 1073741824,
+          "maximumReferences": 0,
+          "peakMemoryBytes": 10418729660
+        },
+        {
+          "id": "512\u00d7512",
+          "width": 512,
+          "height": 512,
+          "aspectRatio": "1:1",
+          "steps": 9,
+          "guidance": 0.0,
+          "cacheLimitBytes": 1073741824,
+          "maximumReferences": 0,
+          "peakMemoryBytes": 9563525434
+        }
+      ],
+      "referenceMediaTypes": [],
+      "referenceMinWidth": 0,
+      "referenceMinHeight": 0
+    },
+    "files": [
+      {
+        "path": "text_encoder/0.safetensors",
+        "bytes": 2135435241,
+        "sha256": "ecf4b7e89098b92e79e8910ff6ddef8e7fbc1c5d6dffc930faf903bde06c9d07"
+      },
+      {
+        "path": "text_encoder/1.safetensors",
+        "bytes": 127582075,
+        "sha256": "8b32bbec7881a83ca6f9de71c131c20881447e31f1d46cebb2d3720591026be8"
+      },
+      {
+        "path": "text_encoder/model.safetensors.index.json",
+        "bytes": 51332,
+        "gitBlobSHA1": "cc4b89edc0ce82cda966bc89f67896edeefa749e"
+      },
+      {
+        "path": "tokenizer/chat_template.jinja",
+        "bytes": 4168,
+        "gitBlobSHA1": "01be9b307daa2d425f7c168c9fb145a286e0afb4"
+      },
+      {
+        "path": "tokenizer/tokenizer.json",
+        "bytes": 11422650,
+        "sha256": "be75606093db2094d7cd20f3c2f385c212750648bd6ea4fb2bf507a6a4c55506"
+      },
+      {
+        "path": "tokenizer/tokenizer_config.json",
+        "bytes": 692,
+        "gitBlobSHA1": "9a87e3822403fb40a9524bb75edb66c6f0585750"
+      },
+      {
+        "path": "transformer/0.safetensors",
+        "bytes": 2140225820,
+        "sha256": "6dd1c55ab672d2148171b13b9c6e719465aecf12743ccb6d97d5ee1978f7e9ba"
+      },
+      {
+        "path": "transformer/1.safetensors",
+        "bytes": 1323528823,
+        "sha256": "135062103c799495abe92f9966b163f39498b590a2244954679c0d709acb8b61"
+      },
+      {
+        "path": "transformer/model.safetensors.index.json",
+        "bytes": 61606,
+        "gitBlobSHA1": "1455bc3cbf51198d9b5fbf50eb2d9e0b6d43e995"
+      },
+      {
+        "path": "vae/0.safetensors",
+        "bytes": 164654177,
+        "sha256": "531f8197f218382e2f5d300bee1a0b42edbc50ad7f181e37e994b9d1ca471a58"
+      },
+      {
+        "path": "vae/model.safetensors.index.json",
+        "bytes": 17378,
+        "gitBlobSHA1": "33dfe32850bad435088bd6cfb11aa6adfdbaa585"
+      }
+    ]
+  }
+]

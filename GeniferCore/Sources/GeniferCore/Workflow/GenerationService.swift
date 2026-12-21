@@ -149,7 +149,8 @@ public struct GenerationService: Sendable {
             return .failed(Task.isCancelled ? GenerationError(.cancelled) : GenerationError(.generationFailed, "No image returned."))
         }
 
-        let baseName = await deriveSmartName(prompt: draft.prompt, options: smartFilenames)
+        let baseName = request.source == .local ? "" : await deriveSmartName(prompt: request.prompt, options: smartFilenames)
+        if Task.isCancelled && request.source == .local { return .failed(GenerationError(.cancelled)) }
         let savedURL: URL
         do {
             savedURL = try ImageSaver.save(
@@ -173,9 +174,11 @@ public struct GenerationService: Sendable {
                 aspectRatio: draft.aspectRatio,
                 seed: effectiveSeed,
                 background: draft.background,
-                outputFormat: draft.outputFormat,
+                outputFormat: request.source == .local ? "png" : draft.outputFormat,
                 path: savedURL.path,
-                createdAt: now()
+                createdAt: now(),
+                source: request.source,
+                local: result.local
             )
             _ = try? historyStore.append(entry)
         }
@@ -185,7 +188,9 @@ public struct GenerationService: Sendable {
             data: result.data,
             mediaType: result.mediaType,
             costUSD: result.costUSD,
-            seed: effectiveSeed
+            seed: effectiveSeed,
+            source: request.source,
+            local: result.local
         )
     }
 

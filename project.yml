@@ -13,6 +13,10 @@ targets:
     platform: macOS
     sources:
       - path: GeniferApp
+        excludes: [Resources/LocalRuntime]
+      - path: GeniferApp/Resources/LocalRuntime
+        type: folder
+        buildPhase: resources
     dependencies:
       - package: GeniferCore
     settings:

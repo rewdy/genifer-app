@@ -1,0 +1,9 @@
+{"schema": 1, "event": "status", "message": "Loading model\u2026"}
+{"schema": 1, "event": "status", "message": "Encoding prompt and references\u2026"}
+{"schema": 1, "event": "status", "message": "Denoising\u2026"}
+{"schema": 1, "event": "progress", "step": 1, "total": 4}
+{"schema": 1, "event": "progress", "step": 2, "total": 4}
+{"schema": 1, "event": "progress", "step": 3, "total": 4}
+{"schema": 1, "event": "progress", "step": 4, "total": 4}
+{"schema": 1, "event": "status", "message": "Decoding image\u2026"}
+{"schema": 1, "event": "completed", "output": "result.png", "seed": 42, "configuration": {"id": "512\u00d7512", "width": 512, "height": 512, "aspectRatio": "1:1", "steps": 4, "guidance": 1.0, "cacheLimitBytes": 1073741824, "maximumReferences": 1, "maximumReferencePixels": 262144, "peakMemoryBytes": 7742858668}, "revision": "794cd159538149ad9830848508c31f0ea7088e58", "runtime": "mflux-0.25.0/mlx-0.32.2/python-3.12.13", "modelID": "local:flux2-klein-4b:q4"}

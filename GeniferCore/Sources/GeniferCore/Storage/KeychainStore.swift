@@ -15,7 +15,7 @@ public extension SecretStore {
     }
 }
 
-/// Stores the OpenRouter API key in the standard macOS file-based Keychain
+/// Stores a provider credential in the standard macOS file-based Keychain
 /// (compatible with unsigned and Developer-ID GitHub Release builds).
 public struct KeychainStore: SecretStore, Sendable {
     public let service: String
@@ -24,6 +24,10 @@ public struct KeychainStore: SecretStore, Sendable {
     public init(service: String = "com.genifer.app", account: String = "openrouter-api-key") {
         self.service = service
         self.account = account
+    }
+
+    public static func huggingFace(service: String = "com.genifer.app") -> KeychainStore {
+        KeychainStore(service: service, account: "huggingface-read-token")
     }
 
     public func loadSecret() -> String? {

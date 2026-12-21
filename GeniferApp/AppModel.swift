@@ -20,6 +20,9 @@ final class AppModel {
     let pricingStore: PricingCacheStore
     let historyStore: HistoryStore
     let keychain: KeychainStore
+    let hfKeychain: KeychainStore
+    let localProvider: LocalMLXProvider
+    let memoryPressure: LocalMemoryPressureMonitor
     let openRouter: OpenRouterClient
     let registry: ModelRegistry
     let generationService: GenerationService
@@ -31,6 +34,19 @@ final class AppModel {
     var prices: [String: ModelPrice] = [:]
     var pricingLoadingIDs: Set<String> = []
     var hasAPIKey: Bool = false
+    var hasHFToken = false
+    var localDetails: [String: LocalModelPresentation] = [:]
+    var localTasks: [String: Task<Void, Never>] = [:]
+    var installMessages: [String: String] = [:]
+    var localCatalogError: String?
+    var cloudDiscoveryError: GenerationError?
+    var localDiskBytes: Int64 = 0
+    private var lastResultDraft: Draft?
+    private var blockedLocalReuse = false
+    private var localPollTask: Task<Void, Never>?
+    var source: ModelSource { appState.lastSource }
+    var fittingConfigurations: [LocalGenerationConfiguration] { selectedModelID.flatMap { localDetails[$0]?.fitness.configurations } ?? [] }
+    var canVarySeed: Bool { lastOutcome?.source == .local || selectedModel?.capabilities.supportsSeed == true }
 
     // MARK: - Model browser
     var sidebarTab: SidebarTab = .models
@@ -41,7 +57,6 @@ final class AppModel {
     var filters = PickerFilters()
     var isLoadingModels: Bool = false
     var discoveryError: GenerationError?
-    var showOnboarding: Bool = false
 
     // MARK: - Composer & draft
     var draft = Draft()
@@ -64,20 +79,22 @@ final class AppModel {
     private var pricingTask: Task<Void, Never>?
     private var didStart = false
 
-    init() {
-        let paths = AppPaths.live()
+    init(paths: AppPaths = .live(), credentialService: String = "com.genifer.app", cloudBaseURL: URL = OpenRouterClient.defaultBaseURL) {
         self.paths = paths
         let settingsStore = SettingsStore(url: paths.settingsURL)
         let stateStore = StateStore(url: paths.stateURL)
         let pricingStore = PricingCacheStore(url: paths.pricingCacheURL)
         let historyStore = HistoryStore(url: paths.historyURL)
-        let keychain = KeychainStore()
+        let keychain = KeychainStore(service: credentialService)
 
         self.settingsStore = settingsStore
         self.stateStore = stateStore
         self.pricingStore = pricingStore
         self.historyStore = historyStore
         self.keychain = keychain
+        let hfKeychain = KeychainStore.huggingFace(service: credentialService)
+        self.hfKeychain = hfKeychain
+        self.hasHFToken = hfKeychain.hasSecret
 
         self.settings = settingsStore.load()
         self.appState = stateStore.load()
@@ -85,27 +102,42 @@ final class AppModel {
         self.prices = pricingStore.load().prices
         self.hasAPIKey = keychain.hasSecret
 
-        let openRouter = OpenRouterClient(apiKeyProvider: { keychain.loadSecret() })
+        let openRouter = OpenRouterClient(baseURL: cloudBaseURL, apiKeyProvider: { keychain.loadSecret() })
         self.openRouter = openRouter
-        let registry = ModelRegistry(providers: [openRouter])
+        let resources = (Bundle.main.resourceURL ?? Bundle.main.bundleURL).appendingPathComponent("LocalRuntime", isDirectory: true)
+        let runtimeResources = LocalRuntimeResources(bootstrap: resources.appendingPathComponent("uv"), requirements: resources.appendingPathComponent("requirements.txt"), worker: resources.appendingPathComponent("worker.py"))
+        let pressure = LocalMemoryPressureMonitor()
+        self.memoryPressure = pressure
+        let hardware: @Sendable () -> LocalHardwareSnapshot = { LocalHardwareSnapshot.live(volume: paths.modelsDirectory, pressure: pressure.current) }
+        let runtime = LocalRuntimeManager(paths: paths, resources: runtimeResources, platform: { let value = hardware(); return value.arm64 && value.macOSMajor >= 15 })
+        let worker = LocalWorkerSupervisor(worker: runtimeResources.worker)
+        let hf = HuggingFaceClient(secret: hfKeychain)
+        let catalog = (try? LocalCatalog(data: Data(contentsOf: resources.appendingPathComponent("catalog.json")))) ?? LocalCatalog(variants: [])
+        let catalogStore = LocalCatalogStore(catalog: catalog, cacheURL: paths.localCatalogURL, client: hf)
+        let library = LocalModelLibrary(paths: paths, client: hf, capacity: { hardware().availableDiskBytes }, validateLayout: { variant, snapshot in
+            guard let python = await runtime.readyPython() else { throw GenerationError(.invalidInput, "Set up the local runtime first.") }
+            try await worker.validate(variant: variant, snapshot: snapshot, python: python)
+        })
+        let localProvider = LocalMLXProvider(catalog: catalogStore, library: library, runtime: runtime, worker: worker, hardware: hardware)
+        self.localProvider = localProvider
+        let registry = ModelRegistry(providers: [openRouter, localProvider])
         self.registry = registry
         self.generationService = GenerationService(registry: registry, historyStore: historyStore)
+        self.draft.source = self.appState.lastSource
     }
 
     // MARK: - Computed
 
     var selectedModel: ModelInfo? {
         guard let selectedModelID else { return nil }
-        return models.first { $0.id == selectedModelID }
+        return models.first { $0.id == selectedModelID && $0.source == source }
     }
 
     var visibleModels: [ModelInfo] {
-        PickerFilters.visibleModels(
-            from: models,
-            favorites: appState.favoriteSet,
-            filters: filters,
-            searchText: searchText
-        )
+        var scoped = filters
+        scoped.source = source
+        return PickerFilters.visibleModels(from: models, favorites: appState.favoriteSet, filters: scoped,
+                                           searchText: searchText, installedLocalIDs: Set(localDetails.values.filter { $0.status.isInstalled }.map { $0.variant.id }))
     }
 
     var filteredHistory: [HistoryEntry] {
@@ -130,10 +162,19 @@ final class AppModel {
     }
 
     var canGenerate: Bool {
-        guard !isGenerating,
+        guard !isGenerating, !blockedLocalReuse,
               let model = selectedModel,
               model.availability.isReady else { return false }
-        return !draft.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        guard !draft.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        if source == .cloud { return hasAPIKey && cloudDiscoveryError == nil }
+        guard let local = draft.local, fittingConfigurations.contains(local.configuration), local.modelID == model.id,
+              draft.referenceImages.count <= local.configuration.maximumReferences,
+              draft.seed.map({ $0 >= 0 && $0 <= Int64(UInt32.max) }) ?? true else { return false }
+        for reference in draft.referenceImages {
+            guard let info = try? ReferenceValidator.inspect(reference.data),
+                  info.width * info.height <= (local.configuration.maximumReferencePixels ?? 0) else { return false }
+        }
+        return (try? ReferenceValidator.validate(capabilities: model.capabilities, references: draft.referenceImages, requireMinimum: true)) != nil
     }
 
     var resolvedOutputDirectory: URL {
@@ -141,6 +182,7 @@ final class AppModel {
     }
 
     var generateButtonTitle: String {
+        if source == .local { return "Generate · On-device" }
         if let hint = activePrice.buttonHint {
             return "Generate · \(hint)"
         }
@@ -158,35 +200,114 @@ final class AppModel {
         didStart = true
         hasAPIKey = keychain.hasSecret
 
-        if !hasAPIKey && !settings.onboardingCompleted {
-            showOnboarding = true
-            return
+        await refreshModels()
+        localPollTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(2))
+                guard let self else { return }
+                if self.source == .local || !self.localTasks.isEmpty { await self.refreshLocalDetails() }
+            }
         }
-        if hasAPIKey {
+    }
+
+    func selectSource(_ source: ModelSource) {
+        guard source != self.source else { return }
+        blockedLocalReuse = false
+        persistState { $0.lastSource = source }
+        selectedModelID = nil
+        draft.modelID = ""
+        draft.source = source
+        draft.local = nil
+        restoreSelection()
+        Task { await refreshLocalDetails() }
+    }
+
+    private func restoreSelection() {
+        let list = models.filter { $0.source == source }
+        if let current = selectedModelID, list.contains(where: { $0.id == current }) {
+            applyModelCapabilities(for: current, preserveDraftParams: true)
+        } else if let remembered = appState.modelID(for: source), list.contains(where: { $0.id == remembered }) {
+            selectModel(remembered)
+        } else if let first = list.first(where: { $0.availability.isReady }) {
+            selectModel(first.id)
+        } else {
+            selectedModelID = nil
+            draft.modelID = ""
+            draft.local = nil
+        }
+    }
+
+    func saveHFToken(_ token: String) throws {
+        try hfKeychain.saveSecret(token)
+        hasHFToken = hfKeychain.hasSecret
+    }
+    func clearHFToken() throws { try hfKeychain.deleteSecret(); hasHFToken = false }
+
+    func refreshLocalDetails() async {
+        let details = await localProvider.presentations()
+        localDetails = Dictionary(uniqueKeysWithValues: details.map { ($0.variant.id, $0) })
+        let updated = (try? await localProvider.models()) ?? []
+        await registry.updateLocalModels(providerID: localProvider.providerID, models: updated)
+        models = models.filter { $0.source == .cloud } + updated
+        if source == .local, !blockedLocalReuse, let selected = selectedModelID { applyModelCapabilities(for: selected, preserveDraftParams: true) }
+    }
+
+    func installLocal(_ id: String) {
+        guard localTasks[id] == nil else { return }
+        installMessages[id] = "Preparing setup…"
+        localTasks[id] = Task { [weak self] in
+            guard let self else { return }
+            do {
+                try await localProvider.install(modelID: id) { message in
+                    Task { @MainActor in self.installMessages[id] = message }
+                }
+                installMessages[id] = nil
+            } catch { installMessages[id] = error is CancellationError ? "Cancelled. Retry when ready." : error.localizedDescription }
+            localTasks[id] = nil
             await refreshModels()
         }
     }
 
-    // MARK: - Onboarding & API Key
+    func cancelLocal(_ id: String) {
+        localTasks[id]?.cancel()
+        Task { await localProvider.cancelInstall(modelID: id) }
+    }
 
-    func completeOnboarding(apiKey: String?) async {
-        settings.onboardingCompleted = true
-        try? settingsStore.save(settings)
+    func removeLocal(_ id: String) {
+        Task {
+            do { try await localProvider.remove(modelID: id); installMessages[id] = nil; await refreshModels() }
+            catch { installMessages[id] = error.localizedDescription }
+        }
+    }
 
-        if let raw = apiKey?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty {
-            do {
-                try keychain.saveSecret(raw)
-                hasAPIKey = true
-                await openRouter.invalidateModelCache()
-                showOnboarding = false
-                await refreshModels()
-                return
-            } catch {
-                inlineWarning = error.localizedDescription
-                return
+    func chooseLocalConfiguration(_ config: LocalGenerationConfiguration) {
+        guard let model = selectedModel, let identity = model.localIdentity else { return }
+        draft.local = LocalGenerationProvenance(modelID: model.id, revision: identity.revision, runtimeVersion: identity.runtimeVersion, configuration: config)
+        draft.aspectRatio = config.aspectRatio
+    }
+
+    func revealModels() {
+        try? FileManager.default.createDirectory(at: paths.modelsDirectory, withIntermediateDirectories: true)
+        NSWorkspace.shared.open(paths.modelsDirectory)
+    }
+
+    func updateLocalDiskUsage() {
+        let directories = [paths.modelsDirectory, paths.runtimeDirectory]
+        Task {
+            localDiskBytes = await Task.detached { Self.diskUsage(directories) }.value
+        }
+    }
+
+    nonisolated private static func diskUsage(_ directories: [URL]) -> Int64 {
+        var total: Int64 = 0
+        for directory in directories {
+            if let enumerator = FileManager.default.enumerator(at: directory, includingPropertiesForKeys: [.isRegularFileKey, .fileAllocatedSizeKey]) {
+                for case let url as URL in enumerator {
+                    if let info = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileAllocatedSizeKey]), info.isRegularFile == true { total += Int64(info.fileAllocatedSize ?? 0) }
+                }
             }
         }
-        showOnboarding = false
+        return total
     }
 
     func saveAPIKey(_ rawKey: String) async throws {
@@ -207,11 +328,12 @@ final class AppModel {
     func clearAPIKey() throws {
         try keychain.deleteSecret()
         hasAPIKey = false
-        models = []
-        selectedModelID = nil
-        discoveryError = nil
+        models.removeAll { $0.source == .cloud }
+        if source == .cloud { selectedModelID = nil; draft.modelID = "" }
+        cloudDiscoveryError = GenerationError(.noAPIKey)
+        discoveryError = cloudDiscoveryError
         pricingTask?.cancel()
-        Task { await openRouter.invalidateModelCache() }
+        Task { await openRouter.invalidateModelCache(); await refreshModels() }
     }
 
     // MARK: - Settings
@@ -239,40 +361,20 @@ final class AppModel {
 
     func refreshModels(force: Bool = false) async {
         hasAPIKey = keychain.hasSecret
-        guard hasAPIKey else {
-            models = []
-            selectedModelID = nil
-            discoveryError = GenerationError(.noAPIKey)
-            return
-        }
-
         isLoadingModels = true
-        discoveryError = nil
         if force {
             await openRouter.invalidateModelCache()
+            let errors = await localProvider.refreshCatalog()
+            localCatalogError = errors.values.first
         }
-
-        do {
-            let discovered = try await registry.models()
-            models = discovered
-            isLoadingModels = false
-
-            if let existing = selectedModelID, discovered.contains(where: { $0.id == existing }) {
-                applyModelCapabilities(for: existing, preserveDraftParams: true)
-            } else if let last = appState.lastModelID, discovered.contains(where: { $0.id == last }) {
-                selectModel(last)
-            } else if let first = visibleModels.first ?? discovered.first {
-                selectModel(first.id)
-            }
-
-            refreshPricingInBackground(for: discovered, force: force)
-        } catch let err as GenerationError {
-            isLoadingModels = false
-            discoveryError = err
-        } catch {
-            isLoadingModels = false
-            discoveryError = GenerationError(.other, error.localizedDescription)
-        }
+        let results = await registry.refresh()
+        cloudDiscoveryError = results.first(where: { $0.source == .cloud })?.error
+        discoveryError = cloudDiscoveryError
+        models = results.flatMap(\.models).filter { $0.source == .local || (hasAPIKey && cloudDiscoveryError == nil) }
+        await refreshLocalDetails()
+        isLoadingModels = false
+        restoreSelection()
+        refreshPricingInBackground(for: models.filter { $0.source == .cloud }, force: force)
     }
 
     private func refreshPricingInBackground(for list: [ModelInfo], force: Bool) {
@@ -329,15 +431,25 @@ final class AppModel {
     // MARK: - Selection, favorites & options
 
     func selectModel(_ id: String) {
+        guard let item = models.first(where: { $0.id == id && $0.source == source }) else { return }
+        blockedLocalReuse = false
         selectedModelID = id
         draft.modelID = id
+        draft.source = item.source
         inlineWarning = nil
-        persistState { $0.lastModelID = id }
+        persistState { $0.setModelID(id, for: item.source) }
         applyModelCapabilities(for: id, preserveDraftParams: true)
     }
 
     private func applyModelCapabilities(for id: String, preserveDraftParams: Bool) {
-        guard let caps = models.first(where: { $0.id == id })?.capabilities else { return }
+        guard let item = models.first(where: { $0.id == id }) else { return }
+        let caps = item.capabilities
+        if item.source == .local {
+            if let local = draft.local, local.modelID == id, local.revision == item.localIdentity?.revision,
+               fittingConfigurations.contains(local.configuration) { }
+            else if let config = fittingConfigurations.first { chooseLocalConfiguration(config) }
+            else { draft.local = nil }
+        } else { draft.local = nil }
 
         // Aspect ratio: prefer remembered if offered, else first offered.
         if caps.aspectRatios.isEmpty {
@@ -516,6 +628,7 @@ final class AppModel {
 
     func generate(forceNewSeed: Bool = false, explicitSeed: Int64? = nil) {
         guard !isGenerating else { return }
+        guard canGenerate else { inlineWarning = "Select a ready model and check the prompt and generation settings."; return }
         guard let model = selectedModel else {
             inlineWarning = "Select a model before generating."
             return
@@ -529,6 +642,7 @@ final class AppModel {
         // Snapshot draft with capability hygiene.
         var runDraft = draft
         runDraft.modelID = model.id
+        runDraft.source = model.source
         if !model.capabilities.acceptsReferenceImages {
             runDraft.referenceImages = []
         }
@@ -574,7 +688,7 @@ final class AppModel {
 
         // Persist last-used aspect ratio and transparency preferences.
         persistState { state in
-            state.lastModelID = model.id
+            state.setModelID(model.id, for: model.source)
             if !model.capabilities.aspectRatios.isEmpty && !runDraft.aspectRatio.isEmpty {
                 state.lastAspectRatio = runDraft.aspectRatio
             }
@@ -625,11 +739,13 @@ final class AppModel {
             self.isGenerating = false
             self.progressFraction = nil
             self.activeGenerationTask = nil
-            self.lastOutcome = outcome
+            if outcome.isSuccess || self.lastOutcome?.isSuccess != true { self.lastOutcome = outcome }
+            if !outcome.isSuccess && outcome.failure != .cancelled { self.inlineWarning = outcome.errorMessage }
 
             if outcome.isSuccess {
+                self.lastResultDraft = runDraft
                 self.historyEntries = self.historyStore.load().entries
-                if let usedSeed = outcome.seed {
+                if self.draft.modelID == runDraft.modelID, self.draft.source == runDraft.source, let usedSeed = outcome.seed {
                     self.draft.seed = usedSeed
                     self.seedText = String(usedSeed)
                 }
@@ -650,12 +766,31 @@ final class AppModel {
     }
 
     func regenerate() {
+        if lastOutcome?.source == .local { repeatLocal(vary: false); return }
         let keepSeed = lastOutcome?.seed ?? draft.seed
         generate(explicitSeed: selectedModel?.capabilities.supportsSeed == true ? keepSeed : nil)
     }
 
     func varySeedAndGenerate() {
+        if lastOutcome?.source == .local { repeatLocal(vary: true); return }
         generate(forceNewSeed: true)
+    }
+
+    private func repeatLocal(vary: Bool) {
+        guard let original = lastResultDraft, let local = lastOutcome?.local else { return }
+        selectSource(.local)
+        draft = original
+        guard let detail = localDetails[local.modelID], detail.status.isInstalled, detail.variant.identity.revision == local.revision,
+              detail.fitness.configurations.contains(local.configuration) else {
+            selectedModelID = nil
+            blockedLocalReuse = true
+            inlineWarning = "Install or repair the original local checkpoint and configuration to repeat this image."
+            return
+        }
+        selectModel(local.modelID)
+        draft = original
+        draft.local = local
+        generate(forceNewSeed: vary, explicitSeed: vary ? nil : lastOutcome?.seed)
     }
 
     func newImage() {
@@ -676,8 +811,23 @@ final class AppModel {
         recallStash = nil
         inlineWarning = nil
 
-        if models.contains(where: { $0.id == entry.modelID }) {
+        selectSource(entry.modelSource)
+        if models.contains(where: { $0.id == entry.modelID && $0.source == entry.modelSource }) {
             selectModel(entry.modelID)
+        } else {
+            selectedModelID = nil; draft.modelID = ""; draft.local = nil
+            inlineWarning = "The original model is unavailable. Select or install it to reuse these settings."
+            return
+        }
+        if let local = entry.local {
+            guard let detail = localDetails[local.modelID], detail.status.isInstalled, detail.variant.identity.revision == local.revision,
+                  detail.fitness.configurations.contains(local.configuration) else {
+                draft.local = nil
+                blockedLocalReuse = true
+                inlineWarning = "The original checkpoint or configuration is unavailable. Install or repair it to generate."
+                return
+            }
+            draft.local = local
         }
         guard let caps = selectedModel?.capabilities else { return }
 

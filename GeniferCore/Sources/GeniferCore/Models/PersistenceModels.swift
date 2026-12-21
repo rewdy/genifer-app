@@ -38,7 +38,26 @@ public struct AppSettings: Codable, Sendable, Equatable {
 
 /// App-owned remembered selections persisted in `state.json`.
 public struct AppState: Codable, Sendable, Equatable {
-    public var lastModelID: String?
+    public var lastCloudModelID: String?
+    public var lastLocalModelID: String?
+    public var lastSource: ModelSource
+
+    /// Legacy cloud selection used by older callers.
+    public var lastModelID: String? {
+        get { lastCloudModelID }
+        set { lastCloudModelID = newValue }
+    }
+
+    public func modelID(for source: ModelSource) -> String? {
+        source == .cloud ? lastCloudModelID : lastLocalModelID
+    }
+
+    public mutating func setModelID(_ id: String?, for source: ModelSource) {
+        switch source {
+        case .cloud: lastCloudModelID = id
+        case .local: lastLocalModelID = id
+        }
+    }
     public var lastAspectRatio: String?
     public var lastTransparentBackground: Bool
     public var favorites: [String]
@@ -51,9 +70,13 @@ public struct AppState: Codable, Sendable, Equatable {
         lastModelID: String? = nil,
         lastAspectRatio: String? = nil,
         lastTransparentBackground: Bool = false,
-        favorites: [String] = []
+        favorites: [String] = [],
+        lastSource: ModelSource = .cloud,
+        lastLocalModelID: String? = nil
     ) {
-        self.lastModelID = lastModelID
+        self.lastCloudModelID = lastModelID
+        self.lastSource = lastSource
+        self.lastLocalModelID = lastLocalModelID
         self.lastAspectRatio = lastAspectRatio
         self.lastTransparentBackground = lastTransparentBackground
         self.favorites = favorites.sorted()
@@ -61,10 +84,29 @@ public struct AppState: Codable, Sendable, Equatable {
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        self.lastModelID = try c.decodeIfPresent(String.self, forKey: .lastModelID)
+        self.lastCloudModelID = try c.decodeIfPresent(String.self, forKey: .lastCloudModelID)
+            ?? c.decodeIfPresent(String.self, forKey: .lastModelID)
+        self.lastLocalModelID = try c.decodeIfPresent(String.self, forKey: .lastLocalModelID)
+        self.lastSource = try c.decodeIfPresent(ModelSource.self, forKey: .lastSource) ?? .cloud
         self.lastAspectRatio = try c.decodeIfPresent(String.self, forKey: .lastAspectRatio)
         self.lastTransparentBackground = try c.decodeIfPresent(Bool.self, forKey: .lastTransparentBackground) ?? false
         self.favorites = try c.decodeIfPresent([String].self, forKey: .favorites) ?? []
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case lastModelID, lastCloudModelID, lastLocalModelID, lastSource
+        case lastAspectRatio, lastTransparentBackground, favorites
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(lastCloudModelID, forKey: .lastModelID)
+        try c.encodeIfPresent(lastCloudModelID, forKey: .lastCloudModelID)
+        try c.encodeIfPresent(lastLocalModelID, forKey: .lastLocalModelID)
+        try c.encode(lastSource, forKey: .lastSource)
+        try c.encodeIfPresent(lastAspectRatio, forKey: .lastAspectRatio)
+        try c.encode(lastTransparentBackground, forKey: .lastTransparentBackground)
+        try c.encode(favorites, forKey: .favorites)
     }
 }
 
@@ -73,6 +115,9 @@ public struct HistoryEntry: Identifiable, Codable, Sendable, Equatable {
     public let id: UUID
     public let prompt: String
     public let modelID: String
+    public let source: ModelSource?
+    public let local: LocalGenerationProvenance?
+    public var modelSource: ModelSource { source ?? .cloud }
     public let aspectRatio: String
     public let seed: Int64?
     public let background: String
@@ -89,11 +134,15 @@ public struct HistoryEntry: Identifiable, Codable, Sendable, Equatable {
         background: String = "",
         outputFormat: String = "",
         path: String = "",
-        createdAt: Date = Date()
+        createdAt: Date = Date(),
+        source: ModelSource? = nil,
+        local: LocalGenerationProvenance? = nil
     ) {
         self.id = id
         self.prompt = prompt
         self.modelID = modelID
+        self.source = source
+        self.local = local
         self.aspectRatio = aspectRatio
         self.seed = seed
         self.background = background
@@ -175,11 +224,11 @@ public struct PickerFilters: Sendable, Equatable {
     }
 
     public var hasActiveFilters: Bool {
-        transparent || animatedGIF || references || seed || svg || source != nil || downloadedOnly
+        transparent || animatedGIF || references || seed || svg || downloadedOnly
     }
 
     public mutating func clear() {
-        self = PickerFilters()
+        self = PickerFilters(source: source)
     }
 
     public func matches(_ model: ModelInfo) -> Bool {
@@ -199,17 +248,19 @@ public struct PickerFilters: Sendable, Equatable {
         from models: [ModelInfo],
         favorites: Set<String>,
         filters: PickerFilters,
-        searchText: String
+        searchText: String,
+        installedLocalIDs: Set<String> = []
     ) -> [ModelInfo] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let matched = models.filter { model in
             guard filters.matches(model) else { return false }
             if query.isEmpty { return true }
-            return model.name.lowercased().contains(query) || model.id.lowercased().contains(query)
+            return model.name.lowercased().contains(query) || model.id.lowercased().contains(query) || model.localIdentity?.family.lowercased().contains(query) == true || model.localIdentity?.quantization.lowercased().contains(query) == true
         }
-        if favorites.isEmpty { return matched }
-        let favs = matched.filter { favorites.contains($0.id) }
-        let rest = matched.filter { !favorites.contains($0.id) }
-        return favs + rest
+        let ordered = matched.filter { favorites.contains($0.id) } + matched.filter { !favorites.contains($0.id) }
+        if filters.source == .local {
+            return ordered.filter { installedLocalIDs.contains($0.id) } + ordered.filter { !installedLocalIDs.contains($0.id) }
+        }
+        return ordered
     }
 }

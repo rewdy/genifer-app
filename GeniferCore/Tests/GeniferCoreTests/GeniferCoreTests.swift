@@ -58,7 +58,7 @@ private func readBody(_ request: URLRequest) -> Data {
 struct ModelsTests {
     @Test func codableRoundTripAndDefaults() throws {
         let model = ModelInfo(
-            id: "local/flux-dev",
+            id: "local:flux2-klein-4b:q4",
             name: "Flux Dev",
             source: .local,
             availability: .notDownloaded(bytes: 4_200_000_000),
@@ -74,7 +74,14 @@ struct ModelsTests {
         let data = try JSONEncoder().encode(model)
         let decoded = try JSONDecoder().decode(ModelInfo.self, from: data)
         #expect(decoded == model)
-        #expect(decoded.capabilities.supportsSVG)
+        #expect(!decoded.capabilities.supportsSVG)
+        #expect(!decoded.capabilities.acceptsReferenceImages)
+        #expect(!decoded.capabilities.supportsAnimatedGIF)
+        #expect(!decoded.capabilities.supportsTransparentBackground)
+        let legacy = try JSONDecoder().decode(ModelInfo.self, from: Data(#"{"id":"cloud/a","name":"A"}"#.utf8))
+        #expect(legacy.source == .cloud)
+        #expect(legacy.availability == .ready)
+        #expect(GenerationRequest(modelID: "cloud/a", prompt: "test").source == .cloud)
         #expect(!decoded.availability.isReady)
     }
 
@@ -302,8 +309,9 @@ struct OpenRouterClientTests {
     @Test func registryCombinesCloudAndLocalProviders() async throws {
         struct MockLocalProvider: ImageProvider {
             let providerID = "local"
+            let source: ModelSource = .local
             func models() async throws -> [ModelInfo] {
-                [ModelInfo(id: "local/sdxl", name: "SDXL", source: .local, availability: .notDownloaded(bytes: 6_000_000_000))]
+                [ModelInfo(id: "local:sdxl:q4", name: "SDXL", source: .local, availability: .notDownloaded(bytes: 6_000_000_000))]
             }
             func pricing(for modelID: String) async throws -> ModelPrice { .free }
             func generate(_ request: GenerationRequest) -> AsyncThrowingStream<GenerationEvent, Error> {

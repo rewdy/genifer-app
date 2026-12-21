@@ -8,3 +8,6 @@ build/
 
 # macOS
 .DS_Store
+
+# Verified generated local runtime bootstrap
+GeniferApp/Resources/LocalRuntime/uv

@@ -5,6 +5,7 @@ default:
 
 # Generate Genifer.xcodeproj from project.yml via XcodeGen
 generate:
+    scripts/prepare-local-runtime.sh
     xcodegen generate
 
 # Run GeniferCore unit tests
