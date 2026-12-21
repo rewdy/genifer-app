@@ -263,14 +263,21 @@ private struct ModelSelectorView: View {
     @State private var isPresented = false
     @State private var searchText = ""
 
-    private var sourceModels: [ModelInfo] {
-        model.models.filter { $0.source == model.source }
+    private var query: String {
+        searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
 
-    private var filteredModels: [ModelInfo] {
-        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !query.isEmpty else { return sourceModels }
-        return sourceModels.filter {
+    private var cloudModels: [ModelInfo] {
+        filtered(model.models.filter { $0.source == .cloud })
+    }
+
+    private var localModels: [ModelInfo] {
+        filtered(model.models.filter { $0.source == .local && $0.availability.isReady })
+    }
+
+    private func filtered(_ list: [ModelInfo]) -> [ModelInfo] {
+        guard !query.isEmpty else { return list }
+        return list.filter {
             $0.name.lowercased().contains(query) || $0.id.lowercased().contains(query)
         }
     }
@@ -337,48 +344,12 @@ private struct ModelSelectorView: View {
 
             panelContent
         }
-        .frame(width: 320, height: 360)
+        .frame(width: 340, height: 400)
     }
 
     @ViewBuilder
     private var panelContent: some View {
-        if model.source == .cloud && !model.hasAPIKey {
-            emptyState(
-                icon: "key",
-                title: "Add an API Key",
-                message: "Connect your OpenRouter API key in Settings to browse cloud image models.",
-                showRetry: false
-            )
-        } else if model.isLoadingModels && sourceModels.isEmpty {
-            VStack(spacing: 8) {
-                ProgressView()
-                Text("Loading models...")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if model.source == .cloud, let err = model.cloudDiscoveryError {
-            emptyState(
-                icon: err.kind == .auth ? "lock.slash" : "wifi.exclamationmark",
-                title: err.kind == .auth ? "Authentication Failed" : "Could Not Load Models",
-                message: err.errorDescription ?? "Check your connection and try again.",
-                showRetry: true
-            )
-        } else if model.source == .local && model.localDetails.isEmpty {
-            emptyState(
-                icon: "desktopcomputer",
-                title: "Local Models Unavailable",
-                message: model.localCatalogError ?? "The local catalog could not be loaded. Refresh models to retry.",
-                showRetry: true
-            )
-        } else if sourceModels.isEmpty {
-            emptyState(
-                icon: "square.stack.3d.up.slash",
-                title: "No Models Available",
-                message: "No models are offered for the active source.",
-                showRetry: true
-            )
-        } else if filteredModels.isEmpty {
+        if !query.isEmpty && cloudModels.isEmpty && localModels.isEmpty {
             emptyState(
                 icon: "magnifyingglass",
                 title: "No Matching Models",
@@ -388,8 +359,12 @@ private struct ModelSelectorView: View {
         } else {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
-                    ForEach(filteredModels) { item in
-                        modelRow(item)
+                    if model.source == .local {
+                        sourceSection(title: "Local", items: localModels, source: .local)
+                        sourceSection(title: "OpenRouter", items: cloudModels, source: .cloud)
+                    } else {
+                        sourceSection(title: "OpenRouter", items: cloudModels, source: .cloud)
+                        sourceSection(title: "Local", items: localModels, source: .local)
                     }
                 }
                 .padding(6)
@@ -398,10 +373,118 @@ private struct ModelSelectorView: View {
         }
     }
 
+    @ViewBuilder
+    private func sourceSection(title: String, items: [ModelInfo], source: ModelSource) -> some View {
+        if !items.isEmpty || query.isEmpty {
+            Text(title)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 8)
+                .padding(.top, 8)
+                .padding(.bottom, 2)
+            if items.isEmpty {
+                sectionStatus(for: source)
+            } else {
+                ForEach(items) { item in
+                    modelRow(item)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func sectionStatus(for source: ModelSource) -> some View {
+        if source == .cloud {
+            if !model.hasAPIKey {
+                inlineState(
+                    icon: "key",
+                    title: "Add an API Key",
+                    message: "Connect your OpenRouter API key in Settings to browse cloud image models.",
+                    showRetry: false
+                )
+            } else if model.isLoadingModels {
+                inlineLoading("Loading models...")
+            } else if let err = model.cloudDiscoveryError {
+                inlineState(
+                    icon: err.kind == .auth ? "lock.slash" : "wifi.exclamationmark",
+                    title: err.kind == .auth ? "Authentication Failed" : "Could Not Load Models",
+                    message: err.errorDescription ?? "Check your connection and try again.",
+                    showRetry: true
+                )
+            } else {
+                inlineState(
+                    icon: "square.stack.3d.up.slash",
+                    title: "No Models",
+                    message: "No OpenRouter models are available.",
+                    showRetry: true
+                )
+            }
+        } else {
+            if model.isLoadingModels && model.localDetails.isEmpty {
+                inlineLoading("Loading models...")
+            } else if model.localDetails.isEmpty {
+                inlineState(
+                    icon: "desktopcomputer",
+                    title: "Local Models Unavailable",
+                    message: model.localCatalogError ?? "The local catalog could not be loaded. Refresh models to retry.",
+                    showRetry: true
+                )
+            } else {
+                inlineState(
+                    icon: "square.stack.3d.up.slash",
+                    title: "No Models",
+                    message: "No local models are downloaded and ready. Download one in the sidebar Models list.",
+                    showRetry: false
+                )
+            }
+        }
+    }
+
+    private func inlineLoading(_ message: String) -> some View {
+        HStack(spacing: 8) {
+            ProgressView()
+                .controlSize(.small)
+            Text(message)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .padding(8)
+    }
+
+    private func inlineState(icon: String, title: String, message: String, showRetry: Bool) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: icon)
+                .foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                    .font(.caption.weight(.medium))
+                Text(message)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 8) {
+                    if showRetry {
+                        Button("Retry") {
+                            Task { await model.refreshModels(force: true) }
+                        }
+                        .controlSize(.small)
+                    }
+                    SettingsLink {
+                        Text(model.source == .cloud && !model.hasAPIKey ? "Set API Key…" : "Open Settings")
+                    }
+                    .controlSize(.small)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+    }
+
     private func modelRow(_ item: ModelInfo) -> some View {
         let isSelected = model.selectedModelID == item.id
         return Button {
-            model.selectModel(item.id)
+            model.selectModelFromPicker(item.id)
             isPresented = false
         } label: {
             HStack(spacing: 8) {

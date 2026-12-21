@@ -23,6 +23,9 @@ struct SidebarView: View {
                     SidebarTabSwitcher(selection: $model.sidebarTab)
                 }
             }
+            if #available(macOS 26.0, *) {
+                ToolbarSpacer(.fixed, placement: .automatic)
+            }
             ToolbarItem(placement: .automatic) {
                 SidebarVisibilityToggle(columnVisibility: $columnVisibility)
             }

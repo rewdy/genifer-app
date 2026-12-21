@@ -430,6 +430,14 @@ final class AppModel {
 
     // MARK: - Selection, favorites & options
 
+    func selectModelFromPicker(_ id: String) {
+        guard let item = models.first(where: { $0.id == id }) else { return }
+        if item.source != source {
+            selectSource(item.source)
+        }
+        selectModel(id)
+    }
+
     func selectModel(_ id: String) {
         guard let item = models.first(where: { $0.id == id && $0.source == source }) else { return }
         blockedLocalReuse = false
