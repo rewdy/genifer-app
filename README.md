@@ -59,4 +59,4 @@ git tag -a v0.1.1 -m "Genifer v0.1.1"
 git push origin v0.1.1
 ```
 
-The tag supplies the app version, and the workflow publishes the ZIP with generated release notes after the checks succeed. Developer ID signing and notarization can be added when release credentials are configured.
+The tag supplies the app version, and the workflow publishes the ZIP with generated release notes after the checks succeed. If a tagged build fails due to the workflow configuration, dispatch the workflow from `main` with the existing `release_tag` to rebuild the tagged source using the corrected workflow. Developer ID signing and notarization can be added when release credentials are configured.

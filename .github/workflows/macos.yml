@@ -6,13 +6,21 @@ on:
     tags: ['v*']
   pull_request:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing version tag to rebuild and publish (optional)
+        type: string
+        required: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: macos-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+  group: macos-${{ inputs.release_tag && format('refs/tags/{0}', inputs.release_tag) || github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' && !inputs.release_tag }}
+
+env:
+  RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || inputs.release_tag || '' }}
 
 jobs:
   build:
@@ -23,6 +31,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ inputs.release_tag && format('refs/tags/{0}', inputs.release_tag) || github.sha }}
           persist-credentials: false
 
       - name: Install build tools
@@ -46,12 +55,12 @@ jobs:
       - name: Build Release app
         run: |
           version_args=("CURRENT_PROJECT_VERSION=$GITHUB_RUN_NUMBER")
-          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
-            if [[ ! "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          if [[ -n "$RELEASE_TAG" ]]; then
+            if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
               echo "Release tags must use vMAJOR.MINOR.PATCH format."
               exit 1
             fi
-            version_args+=("MARKETING_VERSION=${GITHUB_REF_NAME#v}")
+            version_args+=("MARKETING_VERSION=${RELEASE_TAG#v}")
           fi
 
           xcodegen generate
@@ -68,7 +77,9 @@ jobs:
         run: |
           app="build/Build/Products/Release/Genifer.app"
           test -x "$app/Contents/MacOS/Genifer"
-          lipo -verify_arch arm64 x86_64 "$app/Contents/MacOS/Genifer"
+          architectures="$(lipo -archs "$app/Contents/MacOS/Genifer")"
+          echo "App architectures: $architectures"
+          [[ " $architectures " == *" arm64 "* && " $architectures " == *" x86_64 "* ]]
           codesign --verify --deep --strict "$app"
           ditto -c -k --sequesterRsrc --keepParent "$app" Genifer-macOS-universal.zip
 
@@ -81,7 +92,7 @@ jobs:
 
   release:
     name: Publish GitHub Release
-    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
+    if: github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -100,8 +111,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          gh release create "$GITHUB_REF_NAME" release/Genifer-macOS-universal.zip \
+          gh release create "$RELEASE_TAG" release/Genifer-macOS-universal.zip \
             --verify-tag \
-            --title "Genifer $GITHUB_REF_NAME" \
+            --title "Genifer $RELEASE_TAG" \
             --notes "Universal macOS app (Apple Silicon and Intel). This development build is ad-hoc signed and has not been notarized." \
             --generate-notes
