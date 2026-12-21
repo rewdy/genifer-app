@@ -1,0 +1,107 @@
+name: macOS build and release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+jobs:
+  build:
+    name: Test and build Genifer
+    runs-on: macos-26
+    timeout-minutes: 25
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install build tools
+        run: |
+          brew install xcodegen
+          xcodebuild -version
+          swift --version
+          xcodegen --version
+
+      - name: Run core tests
+        run: |
+          keychain="$RUNNER_TEMP/genifer-tests.keychain-db"
+          password="$(openssl rand -hex 16)"
+          security create-keychain -p "$password" "$keychain"
+          security default-keychain -d user -s "$keychain"
+          security list-keychains -d user -s "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          swift test --package-path GeniferCore
+
+      - name: Build Release app
+        run: |
+          version_args=("CURRENT_PROJECT_VERSION=$GITHUB_RUN_NUMBER")
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            if [[ ! "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "Release tags must use vMAJOR.MINOR.PATCH format."
+              exit 1
+            fi
+            version_args+=("MARKETING_VERSION=${GITHUB_REF_NAME#v}")
+          fi
+
+          xcodegen generate
+          xcodebuild -project Genifer.xcodeproj \
+            -scheme GeniferApp \
+            -configuration Release \
+            -destination 'generic/platform=macOS' \
+            -derivedDataPath build \
+            ARCHS='arm64 x86_64' ONLY_ACTIVE_ARCH=NO \
+            "${version_args[@]}" \
+            build
+
+      - name: Verify and package app bundle
+        run: |
+          app="build/Build/Products/Release/Genifer.app"
+          test -x "$app/Contents/MacOS/Genifer"
+          lipo -verify_arch arm64 x86_64 "$app/Contents/MacOS/Genifer"
+          codesign --verify --deep --strict "$app"
+          ditto -c -k --sequesterRsrc --keepParent "$app" Genifer-macOS-universal.zip
+
+      - name: Upload app ZIP
+        uses: actions/upload-artifact@v7
+        with:
+          path: Genifer-macOS-universal.zip
+          archive: false
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download app ZIP
+        uses: actions/download-artifact@v8
+        with:
+          name: Genifer-macOS-universal.zip
+          path: release
+          skip-decompress: true
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" release/Genifer-macOS-universal.zip \
+            --verify-tag \
+            --title "Genifer $GITHUB_REF_NAME" \
+            --notes "Universal macOS app (Apple Silicon and Intel). This development build is ad-hoc signed and has not been notarized." \
+            --generate-notes
