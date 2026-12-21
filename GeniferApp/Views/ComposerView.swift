@@ -89,14 +89,8 @@ struct ComposerView: View {
                 }
             }
 
-            if let selected = model.selectedModel {
-                Text(selected.name)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .padding(.leading, 2)
-            }
+            ModelSelectorView(model: model)
+                .padding(.leading, 2)
 
             if model.source == .local {
                 Text(model.selectedModel?.availability.isReady == true ? "On-device · No provider charge" : "Select and install a fitting local model to generate.")
@@ -261,6 +255,235 @@ private struct ReferenceChipView: View {
             .help("Remove reference image")
         }
         .padding(4)
+    }
+}
+
+private struct ModelSelectorView: View {
+    @Bindable var model: AppModel
+    @State private var isPresented = false
+    @State private var searchText = ""
+
+    private var sourceModels: [ModelInfo] {
+        model.models.filter { $0.source == model.source }
+    }
+
+    private var filteredModels: [ModelInfo] {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !query.isEmpty else { return sourceModels }
+        return sourceModels.filter {
+            $0.name.lowercased().contains(query) || $0.id.lowercased().contains(query)
+        }
+    }
+
+    var body: some View {
+        Button {
+            isPresented = true
+        } label: {
+            HStack(spacing: 4) {
+                Text(model.selectedModel?.name ?? "Select Model")
+                    .font(.caption)
+                    .foregroundStyle(model.selectedModel == nil ? Color.secondary : Color.primary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Image(systemName: "chevron.down")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+            .overlay(
+                RoundedRectangle(cornerRadius: 6)
+                    .strokeBorder(Color.secondary.opacity(0.25), lineWidth: 1)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Model")
+        .accessibilityValue(model.selectedModel?.name ?? "No model selected")
+        .help("Choose model")
+        .popover(isPresented: $isPresented, arrowEdge: .bottom) {
+            panel
+        }
+        .onChange(of: isPresented) { _, presented in
+            if presented { searchText = "" }
+        }
+    }
+
+    private var panel: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass")
+                    .foregroundStyle(.secondary)
+                    .font(.caption)
+                TextField("Search models...", text: $searchText)
+                    .textFieldStyle(.plain)
+                if !searchText.isEmpty {
+                    Button {
+                        searchText = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 7))
+            .padding(10)
+
+            Divider()
+
+            panelContent
+        }
+        .frame(width: 320, height: 360)
+    }
+
+    @ViewBuilder
+    private var panelContent: some View {
+        if model.source == .cloud && !model.hasAPIKey {
+            emptyState(
+                icon: "key",
+                title: "Add an API Key",
+                message: "Connect your OpenRouter API key in Settings to browse cloud image models.",
+                showRetry: false
+            )
+        } else if model.isLoadingModels && sourceModels.isEmpty {
+            VStack(spacing: 8) {
+                ProgressView()
+                Text("Loading models...")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if model.source == .cloud, let err = model.cloudDiscoveryError {
+            emptyState(
+                icon: err.kind == .auth ? "lock.slash" : "wifi.exclamationmark",
+                title: err.kind == .auth ? "Authentication Failed" : "Could Not Load Models",
+                message: err.errorDescription ?? "Check your connection and try again.",
+                showRetry: true
+            )
+        } else if model.source == .local && model.localDetails.isEmpty {
+            emptyState(
+                icon: "desktopcomputer",
+                title: "Local Models Unavailable",
+                message: model.localCatalogError ?? "The local catalog could not be loaded. Refresh models to retry.",
+                showRetry: true
+            )
+        } else if sourceModels.isEmpty {
+            emptyState(
+                icon: "square.stack.3d.up.slash",
+                title: "No Models Available",
+                message: "No models are offered for the active source.",
+                showRetry: true
+            )
+        } else if filteredModels.isEmpty {
+            emptyState(
+                icon: "magnifyingglass",
+                title: "No Matching Models",
+                message: "Try a different model name or identifier.",
+                showRetry: false
+            )
+        } else {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 2) {
+                    ForEach(filteredModels) { item in
+                        modelRow(item)
+                    }
+                }
+                .padding(6)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private func modelRow(_ item: ModelInfo) -> some View {
+        let isSelected = model.selectedModelID == item.id
+        return Button {
+            model.selectModel(item.id)
+            isPresented = false
+        } label: {
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(item.name)
+                        .font(.system(size: 13))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    Text(detailText(for: item))
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                if isSelected {
+                    Image(systemName: "checkmark")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Color.accentColor)
+                }
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .contentShape(Rectangle())
+            .background(
+                isSelected ? Color.accentColor.opacity(0.12) : Color.clear,
+                in: RoundedRectangle(cornerRadius: 6)
+            )
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(item.name)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    private func detailText(for item: ModelInfo) -> String {
+        if item.source == .local {
+            switch item.availability {
+            case .ready:
+                return "On-device · Available"
+            case .notDownloaded(let bytes):
+                if let bytes {
+                    return "Download required · \(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))"
+                }
+                return "Download required"
+            case .downloading(let progress):
+                return "Downloading… \(Int(progress * 100))%"
+            case .unavailable(let reason):
+                return reason
+            }
+        }
+        let price = model.prices[item.id] ?? .unknown
+        if model.pricingLoadingIDs.contains(item.id) && price == .unknown {
+            return "Loading pricing…"
+        }
+        return price.badgeText ?? "Pricing unavailable"
+    }
+
+    private func emptyState(icon: String, title: String, message: String, showRetry: Bool) -> some View {
+        VStack(spacing: 10) {
+            Image(systemName: icon)
+                .font(.largeTitle)
+                .foregroundStyle(.secondary)
+            Text(title)
+                .font(.headline)
+            Text(message)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 16)
+            HStack(spacing: 8) {
+                if showRetry {
+                    Button("Retry") {
+                        Task { await model.refreshModels(force: true) }
+                    }
+                    .controlSize(.small)
+                }
+                SettingsLink {
+                    Text(model.source == .cloud && !model.hasAPIKey ? "Set API Key…" : "Open Settings")
+                }
+                .controlSize(.small)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 

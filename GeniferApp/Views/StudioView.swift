@@ -5,42 +5,43 @@ import GeniferCore
 struct StudioView: View {
     @Bindable var model: AppModel
     @State private var isDropTargeted = false
+    @State private var columnVisibility: NavigationSplitViewVisibility = .all
 
     var body: some View {
+        studio
+    }
+
+    @ToolbarContentBuilder
+    private var mainToolbarItems: some ToolbarContent {
         if #available(macOS 26.0, *) {
-            studio.toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    Button {
-                        model.newImage()
-                    } label: {
-                        Image(systemName: "square.and.pencil")
-                            .resizable()
-                            .scaledToFit()
-                            .frame(width: 17, height: 17)
-                            .offset(x: 1.5, y: -0.5)
-                    }
-                    .accessibilityLabel("New Image")
-                    .help("New Image (⌘N)")
-                    .buttonStyle(.glass)
-                    .buttonBorderShape(.circle)
-                    .controlSize(.extraLarge)
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    model.newImage()
+                } label: {
+                    Image(systemName: "square.and.pencil")
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 17, height: 17)
+                        .offset(x: 1.5, y: -0.5)
                 }
-                .sharedBackgroundVisibility(.hidden)
-                utilityToolbarItems
+                .accessibilityLabel("New Image")
+                .help("New Image (⌘N)")
+                .buttonStyle(.glass)
+                .buttonBorderShape(.circle)
+                .controlSize(.extraLarge)
             }
+            .sharedBackgroundVisibility(.hidden)
         } else {
-            studio.toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    newImageButton
-                }
-                utilityToolbarItems
+            ToolbarItem(placement: .primaryAction) {
+                newImageButton
             }
         }
+        utilityToolbarItems
     }
 
     private var studio: some View {
-        NavigationSplitView {
-            SidebarView(model: model)
+        NavigationSplitView(columnVisibility: $columnVisibility) {
+            SidebarView(model: model, columnVisibility: $columnVisibility)
                 .navigationSplitViewColumnWidth(min: 250, ideal: 290, max: 380)
         } detail: {
             VStack(spacing: 0) {
@@ -70,6 +71,8 @@ struct StudioView: View {
             .onDrop(of: [.fileURL, .image], isTargeted: $isDropTargeted) { providers in
                 handleDrop(providers)
             }
+            .toolbar(removing: .sidebarToggle)
+            .toolbar { mainToolbarItems }
         }
     }
 

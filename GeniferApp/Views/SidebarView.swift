@@ -3,20 +3,10 @@ import GeniferCore
 
 struct SidebarView: View {
     @Bindable var model: AppModel
+    @Binding var columnVisibility: NavigationSplitViewVisibility
 
     var body: some View {
         VStack(spacing: 0) {
-            Picker("Sidebar", selection: $model.sidebarTab) {
-                ForEach(SidebarTab.allCases) { tab in
-                    Text(tab.rawValue).tag(tab)
-                }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .padding(.horizontal, 12)
-            .padding(.top, 10)
-            .padding(.bottom, 8)
-
             switch model.sidebarTab {
             case .models:
                 modelsPane
@@ -24,6 +14,20 @@ struct SidebarView: View {
                 HistoryListView(model: model)
             }
         }
+        .toolbar {
+            if #available(macOS 26.0, *) {
+                ToolbarSpacer(.flexible, placement: .automatic)
+            }
+            if columnVisibility != .detailOnly {
+                ToolbarItem(placement: .automatic) {
+                    SidebarTabSwitcher(selection: $model.sidebarTab)
+                }
+            }
+            ToolbarItem(placement: .automatic) {
+                SidebarVisibilityToggle(columnVisibility: $columnVisibility)
+            }
+        }
+        .toolbar(removing: .sidebarToggle)
     }
 
     private var modelsPane: some View {
@@ -35,6 +39,7 @@ struct SidebarView: View {
             .pickerStyle(.segmented)
             .labelsHidden()
             .padding(.horizontal, 12)
+            .padding(.top, 10)
             .padding(.bottom, 8)
             // Search field
             HStack(spacing: 6) {
@@ -135,20 +140,45 @@ struct SidebarView: View {
                         if let id { model.selectModel(id) }
                     }
                 )) {
-                    ForEach(model.visibleModels) { item in
-                        if item.source == .local, let detail = model.localDetails[item.id] {
-                            LocalVariantRow(model: model, item: item, detail: detail)
-                                .tag(item.id)
-                        } else {
-                            ModelRowView(modelInfo: item, isFavorite: model.appState.favoriteSet.contains(item.id),
-                                         price: model.prices[item.id] ?? .unknown, isPricingLoading: model.pricingLoadingIDs.contains(item.id),
-                                         onToggleFavorite: { model.toggleFavorite(item.id) })
-                                .tag(item.id)
+                    if model.source == .local {
+                        let installedIDs = Set(model.localDetails.values.filter { $0.status.isInstalled }.map { $0.variant.id })
+                        let items = model.visibleModels
+                        let installed = items.filter { installedIDs.contains($0.id) }
+                        let available = items.filter { !installedIDs.contains($0.id) }
+                        ForEach(installed) { item in
+                            modelRow(item)
+                        }
+                        if !installed.isEmpty && !available.isEmpty {
+                            Divider()
+                                .listRowSeparator(.hidden)
+                                .selectionDisabled(true)
+                                .accessibilityHidden(true)
+                                .padding(.vertical, 2)
+                        }
+                        ForEach(available) { item in
+                            modelRow(item)
+                        }
+                    } else {
+                        ForEach(model.visibleModels) { item in
+                            modelRow(item)
                         }
                     }
                 }
                 .listStyle(.sidebar)
             }
+        }
+    }
+
+    @ViewBuilder
+    private func modelRow(_ item: ModelInfo) -> some View {
+        if item.source == .local, let detail = model.localDetails[item.id] {
+            LocalVariantRow(model: model, item: item, detail: detail)
+                .tag(item.id)
+        } else {
+            ModelRowView(modelInfo: item, isFavorite: model.appState.favoriteSet.contains(item.id),
+                         price: model.prices[item.id] ?? .unknown, isPricingLoading: model.pricingLoadingIDs.contains(item.id),
+                         onToggleFavorite: { model.toggleFavorite(item.id) })
+                .tag(item.id)
         }
     }
 
@@ -178,6 +208,63 @@ struct SidebarView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+struct SidebarVisibilityToggle: View {
+    @Binding var columnVisibility: NavigationSplitViewVisibility
+
+    private var isSidebarVisible: Bool {
+        columnVisibility != .detailOnly
+    }
+
+    var body: some View {
+        Button {
+            withAnimation {
+                columnVisibility = isSidebarVisible ? .detailOnly : .all
+            }
+        } label: {
+            Image(systemName: "sidebar.left")
+        }
+        .accessibilityLabel(isSidebarVisible ? "Hide Sidebar" : "Show Sidebar")
+        .help(isSidebarVisible ? "Hide Sidebar" : "Show Sidebar")
+    }
+}
+
+struct SidebarTabSwitcher: View {
+    @Binding var selection: SidebarTab
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(SidebarTab.allCases) { tab in
+                let isSelected = selection == tab
+                Button {
+                    selection = tab
+                } label: {
+                    Image(systemName: icon(for: tab))
+                        .font(.system(size: 13, weight: .medium))
+                        .frame(width: 28, height: 28)
+                        .foregroundStyle(Color.primary)
+                        .background(
+                            isSelected ? Color.primary.opacity(0.1) : Color.clear,
+                            in: Circle()
+                        )
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(tab.rawValue)
+                .help(tab.rawValue)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+            }
+        }
+        .padding(4)
+    }
+
+    private func icon(for tab: SidebarTab) -> String {
+        switch tab {
+        case .models: return "sparkles.rectangle.stack"
+        case .history: return "clock.arrow.circlepath"
+        }
     }
 }
 
@@ -278,6 +365,7 @@ private struct LocalVariantRow: View {
     private var variant: LocalVariant { detail.variant }
     private var size: String { ByteCountFormatter.string(fromByteCount: variant.requiredBytes, countStyle: .file) }
     private var busy: Bool { model.localTasks[item.id] != nil }
+    private var isSelected: Bool { model.selectedModelID == item.id }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -297,7 +385,10 @@ private struct LocalVariantRow: View {
             .foregroundStyle(.secondary)
             if case .downloading(let received, let total) = detail.status {
                 ProgressView(value: Double(received), total: Double(total))
-                Text("\(ByteCountFormatter.string(fromByteCount: received, countStyle: .file)) of \(size)").font(.caption2)
+                    .tint(isSelected ? Color.white : Color.accentColor)
+                Text("\(ByteCountFormatter.string(fromByteCount: received, countStyle: .file)) of \(size)")
+                    .font(.caption2)
+                    .foregroundStyle(isSelected ? Color.white.opacity(0.85) : Color.secondary)
             }
             if case .downloading = detail.status {} else if let message = model.installMessages[item.id] {
                 Text(message).font(.caption2).lineLimit(3).foregroundStyle(.secondary)

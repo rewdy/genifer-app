@@ -4,7 +4,8 @@ Genifer is a native macOS image generation studio built with SwiftUI and AppKit.
 
 ## Features
 
-- Browse OpenRouter image models with search, favorites, capability filters, and pricing information.
+- Browse OpenRouter image models with search, favorites, capability filters, and pricing information. Switch between Models and History with the icon switcher in the sidebar toolbar, and hide or show the sidebar with the toggle beside it.
+- Choose the active model from the sidebar or the searchable model selector above the composer options.
 - Compose prompts with reference images from files, drag and drop, or the clipboard.
 - Adjust aspect ratio, seed, transparency, and animated GIF output when supported by the selected model.
 - Preview generated images, including transparency, animated GIFs, and SVGs, and open, copy, or reveal saved files in Finder.
@@ -19,7 +20,7 @@ The current releases are ad-hoc signed development builds. They have not been De
 
 1. Launch Genifer and select OpenRouter or Local in the Models pane.
 2. For OpenRouter, create an [API key](https://openrouter.ai/keys) and save it in Settings (`⌘,`). For Local, choose a fitting model and select Download.
-3. Choose a ready image model, enter a prompt, and press `⌘Return` to generate.
+3. Choose a ready image model from the sidebar or the model selector in the composer, enter a prompt, and press `⌘Return` to generate.
 
 Images are saved to `~/Pictures/genifer` by default. Settings lets you change the output directory, configure smart filenames, and opt out of generation history. OpenRouter model usage is billed under your account. Local images have no provider charge and use timestamped filenames.
 

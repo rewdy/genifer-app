@@ -27,6 +27,7 @@ struct HistoryListView: View {
             .padding(.vertical, 5)
             .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 7))
             .padding(.horizontal, 12)
+            .padding(.top, 10)
             .padding(.bottom, 8)
 
             Divider()
