@@ -4,6 +4,7 @@ import GeniferCore
 struct SidebarView: View {
     @Bindable var model: AppModel
     @Binding var columnVisibility: NavigationSplitViewVisibility
+    @State private var showAddModel = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -31,6 +32,9 @@ struct SidebarView: View {
             }
         }
         .toolbar(removing: .sidebarToggle)
+        .sheet(isPresented: $showAddModel) {
+            AddLocalModelSheet(model: model)
+        }
     }
 
     private var modelsPane: some View {
@@ -168,6 +172,20 @@ struct SidebarView: View {
                     }
                 }
                 .listStyle(.sidebar)
+            }
+
+            if model.source == .local {
+                Divider()
+                Button {
+                    showAddModel = true
+                } label: {
+                    Label("Add Model from Link…", systemImage: "plus")
+                        .font(.caption)
+                }
+                .buttonStyle(.borderless)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
             }
         }
     }
@@ -363,6 +381,7 @@ private struct LocalVariantRow: View {
     let detail: LocalModelPresentation
     @State private var confirmDownload = false
     @State private var confirmRemove = false
+    @State private var confirmRemoveCustom = false
     @State private var showDetails = false
 
     private var variant: LocalVariant { detail.variant }
@@ -404,12 +423,19 @@ private struct LocalVariantRow: View {
                         if !detail.runtimeReady {
                             Button("Set Up") { confirmDownload = true }.disabled(!detail.fitness.canRun).accessibilityLabel("Set up runtime for \(variant.name)")
                         }
-                        Button("Remove Download", role: .destructive) { confirmRemove = true }.accessibilityLabel("Remove download \(variant.name)")
+                        if detail.isCustom {
+                            Button("Remove Model", role: .destructive) { confirmRemoveCustom = true }.accessibilityLabel("Remove custom model \(variant.name)")
+                        } else {
+                            Button("Remove Download", role: .destructive) { confirmRemove = true }.accessibilityLabel("Remove download \(variant.name)")
+                        }
                     } else {
                         Button(downloadTitle) { confirmDownload = true }.disabled(!detail.fitness.canRun).accessibilityLabel("\(downloadTitle) \(variant.name)")
                         if variant.gated {
                             SettingsLink { Text("Token…") }
                             if let url = variant.sourceURL { Link("Access", destination: url) }
+                        }
+                        if detail.isCustom {
+                            Button("Remove Model", role: .destructive) { confirmRemoveCustom = true }.accessibilityLabel("Remove custom model \(variant.name)")
                         }
                     }
                 }.controlSize(.small)
@@ -428,6 +454,10 @@ private struct LocalVariantRow: View {
             Button("Remove Download", role: .destructive) { model.removeLocal(item.id) }
             Button("Cancel", role: .cancel) {}
         } message: { Text("Saved images and history remain available.") }
+        .confirmationDialog("Remove \(variant.name) from Local models?", isPresented: $confirmRemoveCustom, titleVisibility: .visible) {
+            Button("Remove Model", role: .destructive) { model.removeCustomLocalModel(item.id) }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("This removes the custom model link and any downloaded weights. Saved images and history remain available.") }
     }
 
     private var downloadTitle: String {
@@ -451,5 +481,67 @@ private struct LocalVariantRow: View {
                 Text("Recommended fitting variant: \(recommended.variant.name)").font(.caption)
             }
         }.padding(14).frame(width: 260)
+    }
+}
+
+private struct AddLocalModelSheet: View {
+    @Bindable var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var link = ""
+    @State private var errorText: String?
+    @State private var isAdding = false
+
+    private var trimmedLink: String {
+        link.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Add Local Model").font(.headline)
+            Text("Paste a link to an mflux model on Hugging Face. Genifer currently supports FLUX.2 Klein 4B, Z-Image Turbo, and Qwen-Image 2.1 Turbo repositories.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            TextField("https://huggingface.co/mflux-community/...", text: $link)
+                .textFieldStyle(.roundedBorder)
+                .onSubmit {
+                    add()
+                }
+            Link("Browse mflux-community models", destination: URL(string: "https://huggingface.co/mflux-community")!)
+                .font(.caption)
+            if let errorText {
+                Text(errorText)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Button(isAdding ? "Adding…" : "Add") { add() }
+                    .disabled(isAdding || trimmedLink.isEmpty)
+                    .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 460)
+    }
+
+    private func add() {
+        guard !isAdding, !trimmedLink.isEmpty else { return }
+        isAdding = true
+        errorText = nil
+        Task {
+            do {
+                try await model.addCustomLocalModel(link: trimmedLink)
+                isAdding = false
+                dismiss()
+            } catch {
+                isAdding = false
+                errorText = error.localizedDescription
+            }
+        }
     }
 }

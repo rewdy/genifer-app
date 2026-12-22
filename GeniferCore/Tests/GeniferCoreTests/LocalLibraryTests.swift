@@ -227,3 +227,129 @@ struct LocalDownloadSafetyTests {
         #expect(!(await library.status(another).isInstalled))
     }
 }
+
+private final class CustomCatalogURLProtocol: URLProtocol, @unchecked Sendable {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        let url = request.url!
+        let body: Data
+        let isQwen = url.path.contains("qwen-image-2-1-turbo")
+        if url.path.contains("/tree/") {
+            let lfs = String(repeating: "b", count: 64)
+            let git = String(repeating: "c", count: 40)
+            let entries: [[String: Any]] = isQwen
+                ? [
+                    ["type": "file", "path": "README.md", "size": 40, "oid": git],
+                    ["type": "file", "path": "model_index.json", "size": 5, "oid": git],
+                    ["type": "file", "path": "processor/tokenizer.json", "size": 3, "oid": git],
+                    ["type": "file", "path": "scheduler/scheduler_config.json", "size": 2, "oid": git],
+                    ["type": "file", "path": "text_encoder/model.safetensors", "size": 10, "lfs": ["oid": lfs]],
+                    ["type": "file", "path": "transformer/0.safetensors", "size": 100, "lfs": ["oid": lfs]],
+                    ["type": "file", "path": "vae/0.safetensors", "size": 10, "lfs": ["oid": lfs]]
+                ]
+                : [
+                    ["type": "file", "path": "README.md", "size": 40, "oid": git],
+                    ["type": "file", "path": "text_encoder/model.safetensors", "size": 10, "lfs": ["oid": lfs]],
+                    ["type": "file", "path": "tokenizer/tokenizer.json", "size": 4, "oid": git],
+                    ["type": "file", "path": "transformer/0.safetensors", "size": 100, "lfs": ["oid": lfs]],
+                    ["type": "file", "path": "vae/0.safetensors", "size": 10, "lfs": ["oid": lfs]]
+                ]
+            body = try! JSONSerialization.data(withJSONObject: entries)
+        } else {
+            let metadata: [String: Any] = isQwen
+                ? [
+                    "id": "mflux-community/qwen-image-2-1-turbo-mflux-q8",
+                    "sha": String(repeating: "d", count: 40),
+                    "gated": false,
+                    "library_name": "mflux",
+                    "tags": ["mflux", "license:other"],
+                    "cardData": ["license": "other", "license_name": "qwen-research", "base_model": "Qwen/Qwen-Image-2.1-Turbo"]
+                ]
+                : [
+                    "id": "mflux-community/flux2-klein-4b-mflux-q3",
+                    "sha": String(repeating: "a", count: 40),
+                    "gated": false,
+                    "library_name": "mflux",
+                    "tags": ["mflux", "license:apache-2.0"],
+                    "cardData": ["license": "apache-2.0", "base_model": "black-forest-labs/FLUX.2-klein-4B"]
+                ]
+            body = try! JSONSerialization.data(withJSONObject: metadata)
+        }
+        client?.urlProtocol(self, didReceive: HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: body)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}
+
+@Suite("Custom local model links")
+struct CustomLocalCatalogTests {
+    @Test func addsPersistsAndRemovesModelFromLink() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [CustomCatalogURLProtocol.self]
+        let session = URLSession(configuration: config)
+        let client = HuggingFaceClient(session: session, baseURL: URL(string: "https://huggingface.co")!, secret: NoSecret())
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let customURL = root.appendingPathComponent("custom.json")
+        let bundled = testVariant()
+        let store = LocalCatalogStore(catalog: LocalCatalog(variants: [bundled]), cacheURL: root.appendingPathComponent("catalog.json"), client: client, customURL: customURL)
+
+        let added = try await store.addCustomModel(link: "https://huggingface.co/mflux-community/flux2-klein-4b-mflux-q3/tree/main")
+        #expect(added.id == "local:custom:mflux-community-flux2-klein-4b-mflux-q3")
+        #expect(added.name == "FLUX.2 Klein 4B Q3")
+        #expect(added.identity.family == "flux2-klein-4b")
+        #expect(added.identity.quantization == "Q3")
+        #expect(added.identity.revision == String(repeating: "a", count: 40))
+        #expect(added.license == "apache-2.0")
+        #expect(added.files.count == 4)
+        #expect(added.requiredBytes == 124)
+        #expect(added.isQualified)
+        #expect(await store.cached().map(\.id) == [bundled.id, added.id])
+        #expect(await store.customIDs() == [added.id])
+        await #expect(throws: GenerationError.self) {
+            _ = try await store.addCustomModel(link: "https://huggingface.co/mflux-community/flux2-klein-4b-mflux-q3")
+        }
+        let reloaded = LocalCatalogStore(catalog: LocalCatalog(variants: [bundled]), cacheURL: root.appendingPathComponent("catalog.json"), client: client, customURL: customURL)
+        #expect(await reloaded.cached().map(\.id) == [bundled.id, added.id])
+        #expect(try await reloaded.removeCustomModel(id: added.id))
+        #expect(await reloaded.cached().map(\.id) == [bundled.id])
+        await #expect(throws: GenerationError.self) {
+            _ = try await reloaded.removeCustomModel(id: bundled.id)
+        }
+    }
+
+    @Test func addsQwenImageModelFromLink() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [CustomCatalogURLProtocol.self]
+        let session = URLSession(configuration: config)
+        let client = HuggingFaceClient(session: session, baseURL: URL(string: "https://huggingface.co")!, secret: NoSecret())
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = LocalCatalogStore(catalog: LocalCatalog(variants: [testVariant()]), cacheURL: root.appendingPathComponent("catalog.json"), client: client, customURL: root.appendingPathComponent("custom.json"))
+        let added = try await store.addCustomModel(link: "https://huggingface.co/mflux-community/qwen-image-2-1-turbo-mflux-q8")
+        #expect(added.identity.family == "qwen-image-2-1-turbo")
+        #expect(added.identity.quantization == "Q8")
+        #expect(added.name == "Qwen-Image 2.1 Turbo Q8")
+        #expect(added.license == "qwen-research")
+        #expect(added.files.contains { $0.path == "model_index.json" })
+        #expect(added.files.contains { $0.path == "processor/tokenizer.json" })
+        #expect(added.files.contains { $0.path == "scheduler/scheduler_config.json" })
+        #expect(added.files.count == 6)
+        #expect(added.identity.configurations.count == 1)
+        #expect(added.identity.configurations[0].steps == 8)
+        #expect(added.identity.configurations[0].width == 1024)
+        #expect(added.isQualified)
+    }
+
+    @Test func parsesLinksAndRejectsUnsupportedFamilies() throws {
+        #expect(try HuggingFaceClient.repositoryReference(from: "https://huggingface.co/mflux-community/flux2-klein-4b-mflux-q4") == "mflux-community/flux2-klein-4b-mflux-q4")
+        #expect(try HuggingFaceClient.repositoryReference(from: "mflux-community/z-image-turbo-mflux-q6") == "mflux-community/z-image-turbo-mflux-q6")
+        #expect(throws: GenerationError.self) { try HuggingFaceClient.repositoryReference(from: "https://example.com/a/b") }
+        #expect(throws: GenerationError.self) { try HuggingFaceClient.repositoryReference(from: "https://huggingface.co/mflux-community") }
+        #expect(try LocalCatalogStore.identifyFamilyAndQuantization(repository: "mflux-community/z-image-turbo-mflux-q6") == ("z-image-turbo", "Q6"))
+        #expect(try LocalCatalogStore.identifyFamilyAndQuantization(repository: "mflux-community/qwen-image-2-1-turbo-mflux-q8") == ("qwen-image-2-1-turbo", "Q8"))
+        #expect(throws: GenerationError.self) { try LocalCatalogStore.identifyFamilyAndQuantization(repository: "mflux-community/flux2-klein-9b-mflux-q4") }
+    }
+}

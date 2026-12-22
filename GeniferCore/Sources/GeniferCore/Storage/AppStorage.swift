@@ -12,6 +12,7 @@ public struct AppPaths: Sendable {
 
     public var modelInstallationsURL: URL { supportDirectory.appendingPathComponent("model-installations.json") }
     public var localCatalogURL: URL { supportDirectory.appendingPathComponent("local-catalog.json") }
+    public var customLocalCatalogURL: URL { supportDirectory.appendingPathComponent("custom-local-models.json") }
     public var runtimeDirectory: URL { supportDirectory.appendingPathComponent("runtime", isDirectory: true) }
     public var runtimeManifestURL: URL { supportDirectory.appendingPathComponent("runtime-manifest.json") }
 

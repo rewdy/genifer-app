@@ -113,7 +113,7 @@ final class AppModel {
         let worker = LocalWorkerSupervisor(worker: runtimeResources.worker)
         let hf = HuggingFaceClient(secret: hfKeychain)
         let catalog = (try? LocalCatalog(data: Data(contentsOf: resources.appendingPathComponent("catalog.json")))) ?? LocalCatalog(variants: [])
-        let catalogStore = LocalCatalogStore(catalog: catalog, cacheURL: paths.localCatalogURL, client: hf)
+        let catalogStore = LocalCatalogStore(catalog: catalog, cacheURL: paths.localCatalogURL, client: hf, customURL: paths.customLocalCatalogURL)
         let library = LocalModelLibrary(paths: paths, client: hf, capacity: { hardware().availableDiskBytes }, validateLayout: { variant, snapshot in
             guard let python = await runtime.readyPython() else { throw GenerationError(.invalidInput, "Set up the local runtime first.") }
             try await worker.validate(variant: variant, snapshot: snapshot, python: python)
@@ -277,6 +277,29 @@ final class AppModel {
         Task {
             do { try await localProvider.remove(modelID: id); installMessages[id] = nil; await refreshModels() }
             catch { installMessages[id] = error.localizedDescription }
+        }
+    }
+
+    func addCustomLocalModel(link: String) async throws {
+        try await localProvider.addCustomModel(link: link)
+        await refreshLocalDetails()
+    }
+
+    func removeCustomLocalModel(_ id: String) {
+        Task {
+            do {
+                try await localProvider.removeCustomModel(modelID: id)
+                installMessages[id] = nil
+                if selectedModelID == id {
+                    selectedModelID = nil
+                    draft.modelID = ""
+                    draft.local = nil
+                }
+                await refreshLocalDetails()
+                if source == .local { restoreSelection() }
+            } catch {
+                installMessages[id] = error.localizedDescription
+            }
         }
     }
 

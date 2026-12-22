@@ -61,7 +61,7 @@ class ProtocolTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         root = Path(self.temp.name)
         self.variant = copy.deepcopy(json.loads((RESOURCE / 'catalog.json').read_text())[0])
-        self.variant['files'] = [{'path': 'transformer/weights.safetensors', 'bytes': 3}]
+        self.variant['files'] = [{'path': 'transformer/weights.safetensors', 'bytes': 3, 'sha256': 'a' * 64}]
         snapshot = root / 'snapshot'
         (snapshot / 'transformer').mkdir(parents=True)
         (snapshot / 'transformer/weights.safetensors').write_bytes(b'abc')
@@ -149,6 +149,49 @@ class ProtocolTests(unittest.TestCase):
         (Path(self.request['snapshot']) / 'transformer/weights.safetensors').write_bytes(b'')
         with self.assertRaises(ValueError):
             worker.validate(self.request, [self.variant])
+
+    def test_accepts_qualified_custom_variant_from_request(self):
+        custom = copy.deepcopy(self.variant)
+        custom['id'] = 'local:custom:example-model'
+        request = {**self.request, 'modelID': custom['id'], 'variant': custom}
+        self.assertNotIn(custom['id'], [v['id'] for v in load_catalog()])
+        variant, _, _, _ = worker.validate(request, [])
+        self.assertEqual(variant['id'], custom['id'])
+
+    def test_rejects_unsafe_request_variant(self):
+        bad_path = copy.deepcopy(self.variant)
+        bad_path['files'] = [{'path': '../outside.safetensors', 'bytes': 3, 'sha256': 'a' * 64}]
+        bad_family = copy.deepcopy(self.variant)
+        bad_family['identity']['family'] = 'other'
+        missing_hash = copy.deepcopy(self.variant)
+        missing_hash['files'] = [{'path': 'transformer/weights.safetensors', 'bytes': 3}]
+        for variant in (bad_path, bad_family, missing_hash):
+            with self.subTest(variant=variant), self.assertRaises(ValueError):
+                worker.validate({**self.request, 'variant': variant}, [])
+
+    def test_accepts_qwen_layout_with_processor_and_scheduler(self):
+        root = Path(self.temp.name)
+        variant = copy.deepcopy(self.variant)
+        variant['id'] = 'local:custom:qwen'
+        variant['identity']['family'] = 'qwen-image-2-1-turbo'
+        variant['identity']['configurations'] = [dict(variant['identity']['configurations'][0], maximumReferences=0)]
+        variant['files'] = [
+            {'path': 'model_index.json', 'bytes': 2, 'gitBlobSHA1': 'b' * 40},
+            {'path': 'processor/tokenizer.json', 'bytes': 2, 'gitBlobSHA1': 'c' * 40},
+            {'path': 'scheduler/scheduler_config.json', 'bytes': 2, 'gitBlobSHA1': 'd' * 40},
+            {'path': 'transformer/weights.safetensors', 'bytes': 3, 'sha256': 'a' * 64}
+        ]
+        snapshot = root / 'qwen'
+        (snapshot / 'processor').mkdir(parents=True)
+        (snapshot / 'scheduler').mkdir(parents=True)
+        (snapshot / 'transformer').mkdir(parents=True)
+        (snapshot / 'model_index.json').write_bytes(b'{}')
+        (snapshot / 'processor/tokenizer.json').write_bytes(b'{}')
+        (snapshot / 'scheduler/scheduler_config.json').write_bytes(b'{}')
+        (snapshot / 'transformer/weights.safetensors').write_bytes(b'abc')
+        request = {**self.request, 'modelID': variant['id'], 'snapshot': str(snapshot), 'configuration': variant['identity']['configurations'][0], 'references': [], 'variant': variant}
+        validated, _, _, _ = worker.validate(request, [])
+        self.assertEqual(validated['identity']['family'], 'qwen-image-2-1-turbo')
 
 
 if __name__ == '__main__':

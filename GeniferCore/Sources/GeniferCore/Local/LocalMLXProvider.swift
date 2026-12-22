@@ -6,6 +6,7 @@ public struct LocalModelPresentation: Sendable {
     public let status: LocalInstallStatus
     public let fitness: LocalFitness
     public let runtimeReady: Bool
+    public let isCustom: Bool
 }
 
 public actor LocalMLXProvider: ImageProvider {
@@ -50,14 +51,28 @@ public actor LocalMLXProvider: ImageProvider {
         if variants.isEmpty { variants = await catalog.cached() }
         let ready = await runtime.readyPython() != nil
         let snapshot = hardware()
+        let customIDs = await catalog.customIDs()
         var presentations: [LocalModelPresentation] = []
         for variant in variants {
             let status = await library.status(variant)
             let remaining = status.isInstalled ? 0 : await library.remainingBytes(variant)
             let fitness = LocalFitnessPolicy.assess(variant: variant, hardware: snapshot, remainingBytes: remaining, runtimeReady: ready)
-            presentations.append(LocalModelPresentation(variant: variant, status: status, fitness: fitness, runtimeReady: ready))
+            presentations.append(LocalModelPresentation(variant: variant, status: status, fitness: fitness, runtimeReady: ready, isCustom: customIDs.contains(variant.id)))
         }
         return presentations
+    }
+
+    public func addCustomModel(link: String) async throws {
+        _ = try await catalog.addCustomModel(link: link)
+        variants = await catalog.cached()
+    }
+
+    public func removeCustomModel(modelID: String) async throws {
+        if variants.isEmpty { variants = await catalog.cached() }
+        guard let variant = variants.first(where: { $0.id == modelID }) else { return }
+        try await library.remove(variant)
+        _ = try await catalog.removeCustomModel(id: modelID)
+        variants.removeAll { $0.id == modelID }
     }
 
     public func install(modelID: String, onStatus: @escaping @Sendable (String) -> Void) async throws {

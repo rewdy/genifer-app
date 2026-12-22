@@ -23,6 +23,7 @@ public actor LocalWorkerSupervisor {
         let seed: Int64?
         let configuration: LocalGenerationConfiguration?
         let references: [String]
+        let variant: LocalVariant?
     }
 
     private struct Event: Decodable {
@@ -80,7 +81,7 @@ public actor LocalWorkerSupervisor {
         running = true
         defer { running = false }
         let request = Request(runtime: variant.identity.runtimeVersion, modelID: variant.id, revision: variant.identity.revision,
-                              snapshot: snapshot.path, mode: "validate", workspace: nil, prompt: nil, seed: nil, configuration: nil, references: [])
+                              snapshot: snapshot.path, mode: "validate", workspace: nil, prompt: nil, seed: nil, configuration: nil, references: [], variant: variant)
         let collector = Collector(update: { _ in })
         let env = LocalRuntimeManager.environment(root: python.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent())
         let result = try await process.run(executable: python, arguments: ["-I", worker.path], environment: env,
@@ -105,7 +106,7 @@ public actor LocalWorkerSupervisor {
         }
         let input = Request(runtime: local.runtimeVersion, modelID: request.modelID, revision: local.revision, snapshot: snapshot.path,
                             mode: "generate", workspace: workspace.path, prompt: request.prompt, seed: request.seed,
-                            configuration: local.configuration, references: referencePaths)
+                            configuration: local.configuration, references: referencePaths, variant: variant)
         let collector = Collector(expectedSteps: local.configuration.steps, update: update)
         let env = LocalRuntimeManager.environment(root: workspace)
         let result = try await process.run(executable: python, arguments: ["-I", worker.path], environment: env,
