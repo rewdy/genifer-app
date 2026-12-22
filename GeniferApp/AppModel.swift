@@ -311,7 +311,7 @@ final class AppModel {
     }
 
     func saveAPIKey(_ rawKey: String) async throws {
-        let trimmed = rawKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = Self.normalizedAPIKey(rawKey)
         guard !trimmed.isEmpty else {
             throw GenerationError(.invalidInput, "API key cannot be empty.")
         }
@@ -323,6 +323,19 @@ final class AppModel {
         }
         await openRouter.invalidateModelCache()
         await refreshModels()
+    }
+
+    nonisolated private static func normalizedAPIKey(_ raw: String) -> String {
+        var value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if value.count >= 2, value.hasPrefix("\""), value.hasSuffix("\"") {
+            value = String(value.dropFirst().dropLast()).trimmingCharacters(in: .whitespacesAndNewlines)
+        } else if value.count >= 2, value.hasPrefix("'"), value.hasSuffix("'") {
+            value = String(value.dropFirst().dropLast()).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        if value.lowercased().hasPrefix("bearer ") {
+            value = String(value.dropFirst(7)).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return value
     }
 
     func clearAPIKey() throws {

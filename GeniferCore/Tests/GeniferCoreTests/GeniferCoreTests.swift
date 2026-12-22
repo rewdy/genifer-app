@@ -304,6 +304,12 @@ struct OpenRouterClientTests {
         #expect(OpenRouterClient.mapHTTPError(status: 401, body: Data(#"{"error":{"message":"bad key"}}"#.utf8)).kind == .auth)
         #expect(OpenRouterClient.mapHTTPError(status: 402, body: Data(#"{"error":{"message":"low balance"}}"#.utf8)).kind == .insufficientCredit)
         #expect(OpenRouterClient.mapHTTPError(status: 502, body: Data(#"{"error":{"message":"upstream"}}"#.utf8)).kind == .generationFailed)
+
+        let html = Data("<!DOCTYPE html><html><body>Blocked by proxy</body></html>".utf8)
+        let blocked = OpenRouterClient.mapHTTPError(status: 403, body: html)
+        #expect(blocked.kind == .other)
+        #expect(blocked.detail.contains("proxy or firewall"))
+        #expect(blocked.detail.count < 500)
     }
 
     @Test func registryCombinesCloudAndLocalProviders() async throws {

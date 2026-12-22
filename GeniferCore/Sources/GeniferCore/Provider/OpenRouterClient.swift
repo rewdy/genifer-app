@@ -366,7 +366,22 @@ public actor OpenRouterClient: ImageProvider {
     }
 
     static func mapHTTPError(status: Int, body: Data) -> GenerationError {
-        let detail = extractErrorMessage(from: body)
+        if let detail = extractJSONErrorMessage(from: body) {
+            switch status {
+            case 401, 403:
+                return GenerationError(.auth, detail)
+            case 402:
+                return GenerationError(.insufficientCredit, detail)
+            case 502:
+                return GenerationError(.generationFailed, detail)
+            default:
+                return GenerationError(.other, "Unexpected status \(status): \(detail)")
+            }
+        }
+        if looksLikeHTML(body) {
+            return GenerationError(.other, "HTTP \(status): OpenRouter returned a web page instead of an API response. A network proxy or firewall may be blocking access.")
+        }
+        let detail = rawBodySnippet(body)
         switch status {
         case 401, 403:
             return GenerationError(.auth, detail)
@@ -380,12 +395,35 @@ public actor OpenRouterClient: ImageProvider {
     }
 
     static func extractErrorMessage(from body: Data) -> String {
-        if let env = try? JSONDecoder().decode(ErrorEnvelope.self, from: body),
-           let msg = env.error?.message, !msg.isEmpty {
-            return msg
+        if let detail = extractJSONErrorMessage(from: body) {
+            return detail
         }
+        if looksLikeHTML(body) {
+            return "OpenRouter returned a web page instead of an API response. A network proxy or firewall may be blocking access."
+        }
+        return rawBodySnippet(body)
+    }
+
+    private static func extractJSONErrorMessage(from body: Data) -> String? {
+        guard let env = try? JSONDecoder().decode(ErrorEnvelope.self, from: body),
+              let msg = env.error?.message, !msg.isEmpty else {
+            return nil
+        }
+        return msg
+    }
+
+    private static func looksLikeHTML(_ body: Data) -> Bool {
+        let prefix = String(data: body.prefix(256), encoding: .utf8)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased() ?? ""
+        return prefix.hasPrefix("<!doctype html") || prefix.hasPrefix("<html") || prefix.hasPrefix("<head") || prefix.hasPrefix("<body") || prefix.hasPrefix("<!--")
+    }
+
+    private static func rawBodySnippet(_ body: Data) -> String {
         let raw = String(data: body, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return raw.isEmpty ? "(no detail)" : raw
+        guard !raw.isEmpty else { return "(no detail)" }
+        let collapsed = raw.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+        return collapsed.count > 200 ? String(collapsed.prefix(200)) + "..." : collapsed
     }
 
     // MARK: - Wire DTOs

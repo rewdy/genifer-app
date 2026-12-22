@@ -24,6 +24,9 @@ struct SettingsView: View {
                         model.hasAPIKey ? "Saved in Keychain (enter to replace)" : "sk-or-v1-...",
                         text: $apiKeyDraft
                     )
+                    .onSubmit {
+                        saveKey()
+                    }
                     Button("Save Key") {
                         saveKey()
                     }
@@ -53,9 +56,11 @@ struct SettingsView: View {
             Section("Local Models") {
                 HStack {
                     SecureField(model.hasHFToken ? "Saved in Keychain (enter to replace)" : "Optional Hugging Face read token", text: $hfDraft)
+                        .onSubmit {
+                            saveToken()
+                        }
                     Button("Save Token") {
-                        do { try model.saveHFToken(hfDraft); hfDraft = ""; statusText = "Hugging Face token saved" }
-                        catch { errorText = error.localizedDescription }
+                        saveToken()
                     }.disabled(hfDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     if model.hasHFToken {
                         Button("Clear", role: .destructive) { do { try model.clearHFToken() } catch { errorText = error.localizedDescription } }
@@ -138,6 +143,7 @@ struct SettingsView: View {
 
     private func saveKey() {
         let raw = apiKeyDraft
+        guard !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         errorText = nil
         statusText = nil
         Task {
@@ -148,6 +154,18 @@ struct SettingsView: View {
             } catch {
                 errorText = error.localizedDescription
             }
+        }
+    }
+
+    private func saveToken() {
+        do {
+            try model.saveHFToken(hfDraft)
+            hfDraft = ""
+            errorText = nil
+            statusText = "Hugging Face token saved"
+        } catch {
+            statusText = nil
+            errorText = error.localizedDescription
         }
     }
 
@@ -170,13 +188,40 @@ struct SettingsView: View {
                 smartFilenames: smartFilenames,
                 filenameModel: filenameModel
             )
-            errorText = nil
-            statusText = "Settings saved."
         } catch {
             // Preserve prior active value in UI and show error.
             outputDir = model.settings.outputDir
             errorText = error.localizedDescription
             statusText = nil
+            return
+        }
+
+        let pendingKey = apiKeyDraft
+        let pendingToken = hfDraft
+        let hasKey = !pendingKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let hasToken = !pendingToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        guard hasKey || hasToken else {
+            errorText = nil
+            statusText = "Settings saved."
+            return
+        }
+
+        errorText = nil
+        statusText = nil
+        Task {
+            do {
+                if hasKey {
+                    try await model.saveAPIKey(pendingKey)
+                    apiKeyDraft = ""
+                }
+                if hasToken {
+                    try model.saveHFToken(pendingToken)
+                    hfDraft = ""
+                }
+                statusText = hasKey ? "Settings and API key saved to Keychain." : "Settings and Hugging Face token saved."
+            } catch {
+                errorText = error.localizedDescription
+            }
         }
     }
 }
