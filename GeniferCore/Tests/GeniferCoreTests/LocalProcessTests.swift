@@ -14,8 +14,19 @@ struct LocalProcessTests {
 
     @Test func cancellationTerminatesOwnedProcess() async throws {
         let runner = LocalProcessRunner()
-        let task = Task { try await runner.run(executable: URL(fileURLWithPath: "/bin/sleep"), arguments: ["60"], environment: [:], input: nil) }
-        try await Task.sleep(for: .milliseconds(100))
+        let (lines, continuation) = AsyncStream<String>.makeStream()
+        let task = Task {
+            try await runner.run(
+                executable: URL(fileURLWithPath: "/bin/sh"),
+                arguments: ["-c", "printf 'ready\\n'; exec /bin/sleep 60"],
+                environment: ["PATH": "/usr/bin:/bin"],
+                input: nil,
+                onLine: { continuation.yield($0) }
+            )
+        }
+        for await line in lines where line == "ready" {
+            break
+        }
         task.cancel()
         await #expect(throws: CancellationError.self) { _ = try await task.value }
     }

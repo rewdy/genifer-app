@@ -31,6 +31,7 @@ public struct LocalProcessRunner: LocalProcessRunning {
         func run(executable: URL, arguments: [String], environment: [String: String], input: Data?,
                  onLine: @escaping @Sendable (String) -> Void) async throws -> LocalProcessResult {
             let stdout = Pipe(), stderr = Pipe(), stdin = Pipe()
+            let process = self.process
             process.executableURL = executable
             process.arguments = arguments
             process.environment = environment
@@ -46,11 +47,16 @@ public struct LocalProcessRunner: LocalProcessRunning {
             try? stdout.fileHandleForWriting.close()
             try? stderr.fileHandleForWriting.close()
             try? stdin.fileHandleForReading.close()
-            let outputTask = Task.detached { Self.drain(stdout.fileHandleForReading, onLine: onLine) }
-            let errorTask = Task.detached { Self.drain(stderr.fileHandleForReading, onLine: { _ in }) }
-            if let input { try? stdin.fileHandleForWriting.write(contentsOf: input) }
-            try? stdin.fileHandleForWriting.close()
-            await Task.detached { [process] in process.waitUntilExit() }.value
+            // Blocking pipe reads and process waits run on dispatch threads so they never
+            // occupy the cooperative pool that cancellation and other tasks rely on.
+            let outputTask = Self.detached { Self.drain(stdout.fileHandleForReading, onLine: onLine) }
+            let errorTask = Self.detached { Self.drain(stderr.fileHandleForReading, onLine: { _ in }) }
+            let inputTask = Self.detached {
+                if let input { try? stdin.fileHandleForWriting.write(contentsOf: input) }
+                try? stdin.fileHandleForWriting.close()
+            }
+            await Self.detached { process.waitUntilExit() }.value
+            await inputTask.value
             let output = await outputTask.value
             let errors = await errorTask.value
             try Task.checkCancellation()
@@ -68,6 +74,23 @@ public struct LocalProcessRunner: LocalProcessRunning {
                     if process.isRunning { kill(process.processIdentifier, SIGKILL) }
                 }
             }
+        }
+
+        private static func detached<T: Sendable>(_ work: @escaping @Sendable () -> T) -> Task<T, Never> {
+            let box = Work(work)
+            return Task.detached {
+                await withCheckedContinuation { continuation in
+                    DispatchQueue.global(qos: .userInitiated).async {
+                        continuation.resume(returning: box.run())
+                    }
+                }
+            }
+        }
+
+        private struct Work<T: Sendable>: @unchecked Sendable {
+            let body: @Sendable () -> T
+            init(_ body: @escaping @Sendable () -> T) { self.body = body }
+            func run() -> T { body() }
         }
 
         private static func drain(_ handle: FileHandle, onLine: @Sendable (String) -> Void) -> Data {
